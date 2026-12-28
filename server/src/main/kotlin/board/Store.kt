@@ -204,6 +204,26 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
     /** Only a session's own record under Claude Code's folder is ever looked at, whatever a report claims. */
     private fun record(se: Session) = se.transcript.takeIf { it.startsWith(transcripts) && it.endsWith(".jsonl") && ".." !in it }?.let(::File)
 
+    /** Every session that is still there, the busiest first, each followed by its helpers that are at work. This is the list to reach an agent from. */
+    fun allAgents(): List<AgentView> {
+        // A session that was killed or crashed never says goodbye. Its process is gone, so it is closed here, and its helpers with it.
+        val gone = read().sessions.filter { it.parent.isEmpty() && !it.ended && it.pid > 0 && !Rex.claudeIn(it.pid) }.map { it.id }.toSet()
+        if (gone.isNotEmpty()) change { st -> st.copy(sessions = st.sessions.map { if (it.id in gone || it.parent in gone) it.copy(ended = true) else it }, notes = st.notes.filterNot { it.session in gone && it.deliveredAt == null }) to Unit }
+        val s = read()
+        val now = clock()
+        val open = s.tasks.filter { it.status == Status.Running || it.status == Status.Review || it.status == Status.Queued }.map { it.id }.toSet()
+        fun view(se: Session): AgentView {
+            // Without a folder there is only the name of its record's folder, which is the path with dashes for slashes.
+            val folder = se.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { se.project.substringAfterLast("-git-").substringAfterLast("-Users-").takeLast(40) }
+            return AgentView(viewSession(se, now, open), se.parent.isNotEmpty(), se.parent, se.brief, se.transcript, se.calls, se.startedAt, se.activeAt,
+                s.notes.filter { it.session == se.id }.takeLast(5), folder, se.tasks.keys.filter { it in open }.take(12))
+        }
+        val mains = s.sessions.filter { it.parent.isEmpty() && !it.ended }.map(::view).filter { it.session.idleMin < 48 * 60 }.sortedBy { it.session.idleMin }
+        return mains.flatMap { m ->
+            listOf(m) + s.sessions.filter { it.parent == m.session.id && !it.ended }.map(::view).filter { it.session.state == SessionState.Working }.sortedBy { it.session.idleMin }.take(8)
+        }.take(80)
+    }
+
     /** Who worked on a task: the session that reports on it, then the helpers whose job names it, the latest first. */
     fun agents(taskId: String): List<AgentView> {
         val s = read()

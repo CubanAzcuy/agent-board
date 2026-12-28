@@ -9,6 +9,7 @@ import java.awt.datatransfer.StringSelection
 
 actual val boardUrl: String = System.getenv("BOARD_URL") ?: "http://127.0.0.1:8790"
 actual val boardToken: String = System.getenv("BOARD_TOKEN").orEmpty()
+actual val boardStart: String = ""
 private val saved = java.util.prefs.Preferences.userRoot().node("agent-board")
 actual fun recall(key: String): String = saved.get(key, "")
 actual fun keep(key: String, value: String) = saved.put(key, value)

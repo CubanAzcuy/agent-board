@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.ktor.http.HttpMethod
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.serializer
 
@@ -199,7 +200,55 @@ private fun Agents(client: BoardClient, now: Long, v: TaskView) {
     }
     if (agents.isEmpty()) return
     Section("Agents on this task") {
-        agents.forEach { a ->
+        agents.forEach { a -> key(a.session.id) { AgentCard(client, now, a, agents.any { it.helper }, v.task.id) { asked++ } } }
+    }
+}
+
+/** All the agents there are, to look into one or write to it without knowing which task it is on. */
+@Composable
+fun AgentsDialog(client: BoardClient, now: Long, onTask: (String) -> Unit, onClose: () -> Unit) {
+    val c = LocalColors.current
+    var asked by remember { mutableStateOf(0) }
+    var loaded by remember { mutableStateOf(false) }
+    val agents by produceState<List<AgentView>>(emptyList(), asked) {
+        while (true) {
+            client.fetch("/api/agents")?.let { value = boardJson.decodeFromString(serializer<List<AgentView>>(), it); loaded = true }
+            delay(5000)
+        }
+    }
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.padding(12.dp).widthIn(max = 860.dp).fillMaxWidth().fillMaxHeight(0.94f), shape = RoundedCornerShape(12.dp), color = c.panel, contentColor = c.ink, border = BorderStroke(1.dp, c.line)) {
+            Column {
+                Row(Modifier.padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Agents", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        val mains = agents.filter { !it.helper }
+                        Text(if (!loaded) "Loading..." else "${mains.count { it.session.state == SessionState.Working }} working, ${mains.count { it.session.state == SessionState.Idle }} idle, ${agents.count { it.helper }} helpers at work", color = c.muted, fontSize = 14.sp)
+                    }
+                    Button(onClose) { Text("Close") }
+                }
+                HorizontalDivider(color = c.line)
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (loaded && agents.isEmpty()) Text("No session has reported in the last two days. A session shows up here after it finishes a step.", color = c.muted)
+                    agents.forEach { a ->
+                        key(a.session.id) {
+                            // A helper sits under the session that started it.
+                            Box(Modifier.padding(start = if (a.helper) 18.dp else 0.dp)) { AgentCard(client, now, a, a.session.helpersWorking > 0, "", onTask) { asked++ } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AgentCard(client: BoardClient, now: Long, a: AgentView, orchestrator: Boolean, task: String, onTask: ((String) -> Unit)? = null, onChanged: () -> Unit) {
+    val c = LocalColors.current
+    val scope = rememberCoroutineScope()
+    run {
+        run {
             val s = a.session
             var tail by remember(s.id) { mutableStateOf<String?>(null) }
             var whole by remember(s.id) { mutableStateOf(false) }
@@ -211,8 +260,8 @@ private fun Agents(client: BoardClient, now: Long, v: TaskView) {
                     SessionState.Idle -> "idle for ${minutes(s.idleMin.toDouble())}" to c.warn
                     SessionState.Ended -> "finished" to c.muted
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (a.helper) "Helper ${s.id.substringAfterLast('.').removePrefix("agent-").take(8)}" else if (agents.any { it.helper } || s.helpersWorking > 0) "Orchestrator ${s.id.take(8)}" else "Main session ${s.id.take(8)}", fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.Center) {
+                    Text((if (a.helper) "Helper ${s.id.substringAfterLast('.').removePrefix("agent-").take(8)}" else if (orchestrator || s.helpersWorking > 0) "Orchestrator ${s.id.take(8)}" else "Main session ${s.id.take(8)}") + (if (a.where.isNotEmpty() && !a.helper) " in ${a.where}" else ""), fontWeight = FontWeight.SemiBold)
                     Text(state.first + if (s.helpersWorking > 0) ", ${s.helpersWorking} helper${if (s.helpersWorking == 1) "" else "s"} at work" else "", color = state.second, fontSize = 14.sp)
                 }
                 val grown = s.contextTokens - s.baseTokens
@@ -227,7 +276,12 @@ private fun Agents(client: BoardClient, now: Long, v: TaskView) {
                     SelectionContainer { Text(if (whole || a.brief.length <= 320) a.brief else a.brief.take(320) + "…", fontSize = 14.sp) }
                     if (a.brief.length > 320) TextButton({ whole = !whole }, contentPadding = PaddingValues(0.dp)) { Text(if (whole) "Show less" else "Show all of it") }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (onTask != null && a.tasks.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Holds", Modifier.padding(top = 12.dp), color = c.muted, fontSize = 13.sp)
+                    a.tasks.forEach { id -> TextButton({ onTask(id) }) { Text(id) } }
+                }
+                if (s.mail.isNotEmpty() && !a.helper) Text("Mail name: ${s.mail}", color = c.muted, fontSize = 13.sp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilledTonalButton({ scope.launch { tail = client.fetch("/api/sessions/${s.id}/tail") ?: "Its record can't be read from here." } }) { Text(if (tail == null) "What is it doing?" else "Look again") }
                     if (tail != null) TextButton({ tail = null }) { Text("Hide") }
                     if (s.pane) TextButton({ scope.launch { tail = client.fetch("/api/sessions/${s.id}/screen") ?: "Its terminal can't be read: Claude Code may have closed there." } }) { Text("See its terminal") }
@@ -249,16 +303,16 @@ private fun Agents(client: BoardClient, now: Long, v: TaskView) {
                 // A helper never pauses to listen and a closed session is gone, so only a live main session can be written to.
                 if (!a.helper && s.state != SessionState.Ended) {
                     OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), placeholder = { Text("Write to this agent") }, minLines = 2)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button({
                             scope.launch {
-                                if (client.send(HttpMethod.Post, "/api/sessions/${s.id}/notes", requestJson.encodeToString(serializer<NewNote>(), NewNote(words.trim(), v.task.id))) != null) { words = ""; sent++; asked++ }
+                                if (client.send(HttpMethod.Post, "/api/sessions/${s.id}/notes", requestJson.encodeToString(serializer<NewNote>(), NewNote(words.trim(), task))) != null) { words = ""; sent++; onChanged() }
                             }
                         }, enabled = words.isNotBlank()) { Text(if (s.pane) "Leave a note" else "Send") }
                         // Typing into its terminal reaches it now, also when it is idle and would never look at the board.
                         if (s.pane) Button({
                             scope.launch {
-                                if (client.send(HttpMethod.Post, "/api/sessions/${s.id}/type", requestJson.encodeToString(serializer<NewNote>(), NewNote(words.replace('\n', ' ').trim(), v.task.id))) != null) { words = ""; asked++ }
+                                if (client.send(HttpMethod.Post, "/api/sessions/${s.id}/type", requestJson.encodeToString(serializer<NewNote>(), NewNote(words.replace('\n', ' ').trim(), task))) != null) { words = ""; onChanged() }
                             }
                         }, enabled = words.isNotBlank()) { Text("Type it to the agent now") }
                         Text(if (s.pane) "Now: typed into its terminal as if you were there. A note waits until it finishes a step" else if (s.state == SessionState.Working) "It reads this when it finishes its current step" else "It is idle: it reads this when it next does something", color = c.muted, fontSize = 13.sp)

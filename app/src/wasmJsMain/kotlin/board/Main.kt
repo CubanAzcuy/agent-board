@@ -16,6 +16,8 @@ private fun hideLoading(): Unit = js("{ document.getElementById('loading').remov
 
 actual val boardUrl: String = origin()
 actual val boardToken: String = hashToken()
+private fun hashStart(): String = js("(window.location.hash.slice(1).split('&')[0] === 'agents' ? 'agents' : '')")
+actual val boardStart: String = hashStart()
 actual fun recall(key: String): String = load(key)
 actual fun keep(key: String, value: String) = save(key, value)
 actual fun copyText(text: String) = writeClipboard(text)

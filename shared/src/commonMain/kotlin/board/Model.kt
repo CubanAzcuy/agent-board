@@ -245,7 +245,9 @@ data class Session(
 
 /** One agent that worked on a task, with enough to look into it. */
 @Serializable
-data class AgentView(val session: SessionView, val helper: Boolean, val parent: String, val brief: String, val transcript: String, val calls: Int, val startedAt: Long, val activeAt: Long, val notes: List<Note> = emptyList())
+data class AgentView(val session: SessionView, val helper: Boolean, val parent: String, val brief: String, val transcript: String, val calls: Int, val startedAt: Long, val activeAt: Long, val notes: List<Note> = emptyList(),
+    /** The folder it works in, and the open tasks it holds: so a session can be told from the others. */
+    val where: String = "", val tasks: List<String> = emptyList())
 
 /** After this long without a report the board looks at the agent itself and says whether it is at work. */
 const val CHECK_AFTER_MIN = 30

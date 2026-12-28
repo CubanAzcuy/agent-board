@@ -29,6 +29,7 @@ fun App() = BoardTheme {
     var area by remember { mutableStateOf(recall("area")) }
     var sort by remember { mutableStateOf(Sort.entries.find { it.name == recall("sort") } ?: Sort.Next) }
     var openTask by remember { mutableStateOf<String?>(null) }
+    var agents by remember { mutableStateOf(boardStart == "agents") }
     val board = client.board
     val runs = board?.runs.orEmpty()
     // A picked run may have been deleted since, so fall back to showing everything.
@@ -42,7 +43,7 @@ fun App() = BoardTheme {
             val roomy = maxWidth >= 1000.dp && maxHeight >= 700.dp
             val gutter = if (maxWidth < 600.dp) 14.dp else 24.dp
             Column(Modifier.fillMaxSize()) {
-                if (board != null) Header(client, board, shown, on, gutter, onPick = { pick(it); creating = false }, onNew = { creating = true })
+                if (board != null) Header(client, board, shown, on, gutter, onPick = { pick(it); creating = false }, onNew = { creating = true }, onAgents = { agents = true })
                 (client.offline ?: client.error)?.let { message ->
                     Row(Modifier.fillMaxWidth().background(c.bad).padding(gutter, 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(message, Modifier.weight(1f), color = c.panel)
@@ -69,6 +70,7 @@ fun App() = BoardTheme {
                 }
                 if (board != null && run != null && !creating) StatBar(client, board, run, gutter, roomy) { openTask = it }
             }
+            if (board != null && agents) AgentsDialog(client, board.now, onTask = { openTask = it; agents = false }) { agents = false }
             if (board != null) runs.firstNotNullOfOrNull { r -> r.tasks.find { it.task.id == openTask } }?.let { v -> TaskDialog(client, board.now, v) { openTask = null } }
         }
     } }
@@ -76,7 +78,7 @@ fun App() = BoardTheme {
 
 /** One slim line: which runs to show, and a menu. The numbers live at the bottom. */
 @Composable
-private fun Header(client: BoardClient, board: Board, shown: List<RunView>, picked: Set<String>, gutter: Dp, onPick: (Set<String>) -> Unit, onNew: () -> Unit) {
+private fun Header(client: BoardClient, board: Board, shown: List<RunView>, picked: Set<String>, gutter: Dp, onPick: (Set<String>) -> Unit, onNew: () -> Unit, onAgents: () -> Unit) {
     val c = LocalColors.current
     val scope = rememberCoroutineScope()
     var apis by remember { mutableStateOf(false) }
@@ -92,6 +94,7 @@ private fun Header(client: BoardClient, board: Board, shown: List<RunView>, pick
         Row(Modifier.fillMaxWidth().background(c.band).padding(horizontal = gutter, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (board.runs.isEmpty()) Text("Agent board", Modifier.weight(1f).padding(vertical = 5.dp), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             else RunFilter(board.runs, picked, Modifier.weight(1f), onPick)
+            TextButton(onAgents) { Text("Agents", color = LocalContentColor.current, fontWeight = FontWeight.SemiBold) }
             val finished = board.runs.filter { it.finished }
             if (finished.isNotEmpty() || board.archived.isNotEmpty()) Menu("Finished  ${finished.size + board.archived.size}") { close ->
                 finished.forEach { r ->

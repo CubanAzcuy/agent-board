@@ -207,6 +207,11 @@ def main():
         sent["rex"], sent["pid"] = pane, claude_pid()
     sent["cwd"] = str(said.get("cwd") or "")[:500]
     board("PUT", "/api/sessions/" + session, sent)
+    if event == "SessionEnd":
+        # The session is closing: the board has its last numbers, so what was kept here to read its record faster can go.
+        for name in os.listdir(CACHE):
+            if name == session + ".json" or name.startswith(session + "."):
+                os.remove(os.path.join(CACHE, name))
     if event != "Stop" or said.get("stop_hook_active") or os.environ.get("BOARD_NUDGE") == "0":
         return
     notices = board("GET", "/api/sessions/%s/notices" % session)

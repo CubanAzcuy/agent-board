@@ -139,6 +139,14 @@ Each workflow is its own run. Agents only touch the run they were given or made.
 
 A task can say which part of the project it belongs to (`area`, like Android). The bar above the columns shows how far each area is. **Sort** changes the order of the cards.
 
+## Seeing and reaching the agents
+
+**Agents** in the top bar lists every session that is still there, the most recently active first, with its helpers at work under it. `http://127.0.0.1:8790/#agents` opens it directly.
+
+Each one shows where it works, whether it is working or idle, the context it began with and carries now, what it has used, the tasks it holds, and the same buttons as in a task: what it is doing, its terminal, write to it.
+
+A session leaves the list when it closes. One that was killed or crashed is closed by the board when its process is gone, and a note it never read goes with it.
+
 ## Running it all the time
 
 `./board` rebuilds and runs in your terminal. To keep a build running on its own:

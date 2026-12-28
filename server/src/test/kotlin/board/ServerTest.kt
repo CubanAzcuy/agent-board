@@ -255,6 +255,23 @@ class ServerTest {
         assertFalse(Rex.claudeIn(ProcessHandle.current().pid()))
     }
 
+    @Test fun everyLiveSessionIsListedWithItsContext() = board {
+        val now = System.currentTimeMillis()
+        send("PUT", "/api/sessions/alone", """{"id":"x","contextTokens":90000,"baseTokens":30000,"activeAt":$now,"cwd":"/Users/me/git/Movies","brief":"Fix the list"}""")
+        send("PUT", "/api/sessions/alone.agent-h1", """{"id":"x","parent":"alone","contextTokens":20000,"activeAt":$now}""")
+        send("PUT", "/api/sessions/closed", """{"id":"x","activeAt":$now,"ended":true}""")
+        val list = boardJson.decodeFromString<List<AgentView>>(client.get("/api/agents").bodyAsText())
+        // A session with no task at all is there, with what it began with and carries now, followed by its helper. A closed one is not.
+        assertEquals(listOf("alone", "alone.agent-h1"), list.map { it.session.id })
+        assertEquals(Triple(30000L, 90000L, "Movies"), Triple(list[0].session.baseTokens, list[0].session.contextTokens, list[0].where))
+        assertTrue(list[1].helper)
+        // A session whose process is gone is closed without having said so, and a note nobody will read goes with it.
+        send("PUT", "/api/sessions/killed", """{"id":"x","activeAt":$now,"rex":"block:01a2b8d2-4e42-74ce-a938-8174552e4d68","pid":1}""")
+        send("POST", "/api/sessions/killed/notes", """{"text":"are you there"}""")
+        assertFalse("killed" in boardJson.decodeFromString<List<AgentView>>(client.get("/api/agents").bodyAsText()).map { it.session.id })
+        assertEquals(409, send("POST", "/api/sessions/killed/notes", """{"text":"again"}""").status.value)
+    }
+
     @Test fun runsHaveShortCodes() = board {
         assertTrue("\"code\":\"MC\"" in send("POST", "/api/runs", """{"name":"MetalCompose one"}""").bodyAsText())
         assertTrue("\"code\":\"MC2\"" in send("POST", "/api/runs", """{"name":"MetalCompose two"}""").bodyAsText())

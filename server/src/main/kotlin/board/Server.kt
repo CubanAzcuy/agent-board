@@ -53,6 +53,7 @@ fun Application.board(store: Store, checks: ApiChecks, token: String?) {
                 val board = store.boardSince(call.request.queryParameters["since"], apis())
                 if (board == null) call.respond(HttpStatusCode.NoContent) else call.respond(board)
             }
+            get("/agents") { call.respond(withContext(Dispatchers.IO) { store.allAgents() }) }
             get("/tasks/{id}/agents") { call.respond(store.agents(store.taskId(call.id()))) }
             post("/sessions/{id}/notes") { call.respond(HttpStatusCode.Created, store.addNote(call.id(), call.body())) }
             // These three reach into the terminal the sessions run in. They work only for a pane where Claude Code is still running.
