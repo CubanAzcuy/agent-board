@@ -10,8 +10,7 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Still to do: suggested
 
-- File leases, so two agents can't change the same file at once (model it first)
-- A light task list for small jobs that don't need a run
+- Turn on the lease hook in Claude Code's settings (built and tried, waiting for your yes)
 - Check the newest pages on a phone: the home page, the Agents list, the agent card buttons, the mail's new buttons
 
 ## Closed without a change
@@ -67,6 +66,14 @@ Add a line here when something new comes up; move it when it is done.
 - Six fixes: thread after cleanup, find with underscores, bytes from cat, a missing file said in one line, cleanup of mail opened long ago, bodies in a better table
 - The mail branch is merged into main
 
+## Done: files and small jobs
+
+- File leases: a file is given to one session at a time, for ten minutes after its last change. A folder and the files in it count together
+- The lease hook asks by itself before every edit and tells the agent who has the file (`hooks/lease.py`)
+- The rules are written down as a model (`docs/leases.tla`) and checked by 8,000 random steps
+- The Agents list and the home page show which files are being changed and by whom
+- Small jobs: type one line on the home page and it waits on the board, in the run JOBS, for any agent that is free
+
 ## Done: telling you
 
 - Every five minutes the watchdog looks for a stalled run, a stranded task, something not getting through, or an agent that stopped checking mail, and writes to your inbox once for each
@@ -89,7 +96,7 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Done: checks
 
-- Tests: 23 for the board, 35 for the mail
+- Tests: 26 for the board, 35 for the mail
 - Random-step test: 20 runs of 400 random steps, which found a real bug
 - State chart of a task, drawn by the tests, in `docs/task-states.md`
 - Both projects are in git with a README that says how it all works

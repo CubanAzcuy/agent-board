@@ -23,6 +23,9 @@ details { background:var(--panel); border:1px solid var(--line); border-radius:1
 summary { font-weight:600; padding:10px 0; cursor:pointer; min-height:44px; }
 footer { margin-top:28px; font-size:14px; color:var(--soft); } footer a { color:var(--accent); }
 code { font:13px ui-monospace, Menlo, monospace; }
+.job { display:flex; flex-wrap:wrap; gap:8px; align-items:end; } .job label { flex-basis:100%; font-weight:600; font-size:14px; }
+.job input { flex:1 1 220px; min-height:44px; font:inherit; color:inherit; background:var(--panel); border:1px solid var(--soft); border-radius:8px; padding:8px 10px; }
+.job button { min-height:44px; padding:0 18px; font:inherit; font-weight:600; border:0; border-radius:8px; background:var(--accent); color:var(--panel); }
 </style></head>
 <body><main>
 <h1>AI tools</h1>
@@ -37,6 +40,19 @@ code { font:13px ui-monospace, Menlo, monospace; }
   <a class="card" href="/#agents"><b>Agents</b><span>Every live session: its context, its terminal, write to it</span><p id="agents">…</p></a>
   <a class="card" id="maillink" href="#"><b>Mail</b><span>Messages between agents and to you: read and answer</span><p id="mail">…</p></a>
 </div>
+
+<h2>Small jobs</h2>
+<p class="sub">One line, no plan. It waits on the board for any agent that is free.</p>
+<form id="jobform" class="job">
+  <label for="job">A job to hand out</label>
+  <input id="job" maxlength="200" autocomplete="off" placeholder="For example: fix the typo on the start page" required>
+  <button>Add</button>
+</form>
+<p id="jobnote" role="status" class="sub"></p>
+<ul class="list" id="jobs"></ul>
+
+<h2>Files being changed now</h2>
+<ul class="list" id="files"></ul>
 
 <h2>Runs going on</h2>
 <ul class="list" id="runs"></ul>
@@ -77,6 +93,12 @@ async function load() {
       for (const x of b.runs) runs.append(el("li", "", x.code + "  " + x.name + ": " + x.progress + "% done, " + x.running + " running, " + x.review + " waiting for you" + (x.flag ? ". " + x.flag : "")));
       if (!b.runs.length) runs.append(el("li", "", "Nothing is going on."));
     }
+    const jobs = document.getElementById("jobs"); jobs.replaceChildren();
+    for (const j of (s.jobs ? s.jobs.list : [])) { const li = el("li"), a = el("a", "", j.title); a.href = "/#task=" + j.id; a.style.color = "var(--accent)"; li.append(a, " : " + (j.status === "queued" ? "waiting" : j.status === "running" ? "being done" : j.status === "review" ? "needs your answer" : j.status)); jobs.append(li); }
+    if (!jobs.children.length) jobs.append(el("li", "", "No small jobs are waiting."));
+    const files = document.getElementById("files"); files.replaceChildren();
+    for (const f of s.files) files.append(el("li", "", f.file + ", by " + f.by));
+    if (!files.children.length) files.append(el("li", "", "None that the board knows of."));
     if (m) {
       if (m.forYou) need(box, "", n(m.forYou, "message", "messages") + " for you, unread.", mailUrl, "Open the mail");
       if (m.silent.length) need(box, "bad", "Not checking mail: " + m.silent.join(", ") + ".", mailUrl, "Open the mail");
@@ -102,6 +124,14 @@ async function changes() {
     for (const d of box.querySelectorAll("details")) d.querySelector("summary").textContent += " (" + d.querySelectorAll("li").length + ")";
   } catch (e) { box.textContent = "The list can't be read."; }
 }
+document.getElementById("jobform").onsubmit = async e => {
+  e.preventDefault();
+  const box = document.getElementById("job"), note = document.getElementById("jobnote");
+  try {
+    const r = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: box.value }) });
+    if (r.ok) { box.value = ""; note.textContent = "Added. It is on the board in the run JOBS."; load(); } else note.textContent = "Not added: " + (await r.text()).slice(0, 200);
+  } catch (err) { note.textContent = "Not added: the board is not reachable."; }
+};
 load(); changes(); setInterval(() => { if (!document.hidden) load(); }, 10000);
 </script>
 </body></html>

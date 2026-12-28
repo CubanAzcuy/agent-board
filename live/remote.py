@@ -6,11 +6,12 @@ this computer, lets in whoever signs in, and passes the request on. Agents are n
 
     remote.py ADDRESS            board on ADDRESS:8792, mail on ADDRESS:8793
     remote.py reset              forget the password and the authenticator, so the setup link works again
+    remote.py signout            sign out every device; the password and the authenticator stay
 
 Signing in takes a password and a six-digit code from an authenticator app (Google Authenticator, 1Password, any TOTP app).
 
 First time:  open  http://ADDRESS:8792/door?token=TOKEN  (the token is in remote.token beside this file).
-             Choose a password, add the key it shows to your authenticator, type one code. From then on the token is worth nothing.
+             Choose a password, add the key it shows to your authenticator, type one code. The token is then deleted.
 After that:  http://ADDRESS:8792/ asks for the password and a code, then keeps you signed in on that device for 30 days.
 
 What is kept, in remote.auth.json (readable by you only): the password as a salted PBKDF2 hash, never the password;
@@ -44,7 +45,8 @@ ROUNDS = 600_000
 STAY = 30 * 86400
 lock = threading.Lock()
 pending = {}                    # setup in progress: the authenticator key shown, until it is confirmed with a code
-fails = {"count": 0, "until": 0.0}
+fails = {}                      # wrong tries, by the address they came from: {"count", "until"}
+BROKEN = {"broken": True}       # the sign-in record is there but can't be read: nobody gets in until `remote.py reset`
 
 
 def token():
@@ -60,11 +62,15 @@ def same(a, b):
 
 
 def load():
+    """The sign-in record, None before setup, or BROKEN. A record that can't be read must never count as "not set up"."""
     try:
         with open(AUTH) as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            auth = json.load(f)
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError):
+        return BROKEN
+    return auth if isinstance(auth, dict) and all(isinstance(auth.get(k), str) for k in ("salt", "hash", "totp")) else BROKEN
 
 
 def save(auth):
@@ -94,15 +100,21 @@ def step_of(key, code, after=0):
     return None
 
 
-def locked():
-    return max(0, int(fails["until"] - time.time()))
+def locked(who):
+    return max(0, int(fails.get(who, {}).get("until", 0) - time.time()))
 
 
-def failed():
-    # Five wrong tries, then a wait that doubles: guessing a password or a code this way takes longer than anyone has.
-    fails["count"] += 1
-    if fails["count"] >= 5:
-        fails["until"] = time.time() + min(3600, 300 * 2 ** (fails["count"] - 5))
+def failed(who):
+    # Five wrong tries from one address, then a wait that doubles: guessing a password or a code this way takes longer than anyone has.
+    # Counted by address, so another device's wrong tries don't keep the owner out.
+    now = time.time()
+    if len(fails) > 2000:
+        for k in [k for k, v in fails.items() if v["until"] < now]:
+            del fails[k]
+    f = fails.setdefault(who, {"count": 0, "until": 0.0})
+    f["count"] += 1
+    if f["count"] >= 5:
+        f["until"] = now + min(3600, 300 * 2 ** (f["count"] - 5))
 
 
 def sign_in(auth):
@@ -155,12 +167,17 @@ def asked(port, path):
 
 def summary():
     """The few numbers of the home page, from the board and the mail page."""
-    out = {"board": None, "agents": None, "mail": None}
+    out = {"board": None, "agents": None, "mail": None, "jobs": None, "files": []}
     b = asked(8790, "/api/board")
     if b:
         tasks = [t for r in b["runs"] for t in r["tasks"]]
         count = lambda status: sum(1 for t in tasks if t["task"]["status"] == status)
         going = [r for r in b["runs"] if r["summary"]["open"] or r["summary"]["running"] or any(t["task"]["status"] == "review" for t in r["tasks"])]
+        jobs = [t for r in b["runs"] if r["run"]["code"] == "JOBS" for t in r["tasks"]]
+        out["jobs"] = {"waiting": sum(1 for t in jobs if t["task"]["status"] == "queued"), "going": sum(1 for t in jobs if t["task"]["status"] == "running"),
+                       "list": [{"id": t["task"]["id"], "title": t["task"]["title"][:120], "status": t["task"]["status"]} for t in jobs if t["task"]["status"] != "done"][-12:]}
+        held = asked(8790, "/api/leases")
+        out["files"] = [{"file": x["path"].rsplit("/", 1)[-1], "by": x["name"] or x["holder"][:8]} for x in (held or [])][:20]
         out["board"] = {
             "running": count("running"), "queued": count("queued"), "done": count("done"), "review": count("review"), "active": len(going),
             "stranded": sum(r["summary"]["stranded"] for r in b["runs"]), "stalled": sum(1 for r in b["runs"] if r["summary"]["stalled"]),
@@ -188,6 +205,7 @@ def door(address, port, inner, kind):
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = 15            # a request that stalls is dropped, so it can't hold a thread or the sign-in lock
 
         def log_message(self, fmt, *a):
             # Who asked for what and what was answered. Never a body, and a token in the address is left out.
@@ -220,8 +238,12 @@ def door(address, port, inner, kind):
             return dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p).get("door", "")
 
         def form(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > 10_000:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= 10_000:
+                self.close_connection = True        # the body is left unread, so nothing more is taken from this connection
                 return {}
             return {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode(errors="replace")).items()}
 
@@ -235,6 +257,8 @@ def door(address, port, inner, kind):
             """The pages of the door itself. True when the request was one of them and is answered."""
             if not url.path.startswith("/door"):
                 return False
+            who = self.client_address[0]
+            sent = self.form() if self.command == "POST" else {}        # read before the lock: a slow sender must not hold it
             with lock:
                 auth = load()
                 if url.path == "/door/out":
@@ -255,16 +279,14 @@ def door(address, port, inner, kind):
                                      '<button>Continue</button></form>' % wrong, 401)
                 if self.command != "POST":
                     return self.say(405, "not here")
-                wait = locked()
+                wait = locked(who)
                 if wait:
-                    self.form()
                     return self.page('<h1>Agent board</h1><p class="bad">Too many wrong tries. Try again in %d min.</p>' % (wait // 60 + 1), 429)
-                sent = self.form()
                 code = re.sub(r"\D", "", sent.get("code", ""))
                 if url.path == "/door/setup":
                     given = sent.get("token", "")
                     if auth or not same(given, token()):
-                        failed()
+                        failed(who)
                         return self.page('<h1>Agent board</h1><p class="bad">This setup link is not valid any more.</p>', 403)
                     password = sent.get("password", "")
                     if len(password) < 10:
@@ -276,17 +298,22 @@ def door(address, port, inner, kind):
                         return self.setup_page(given, "That code does not fit the key. Add the key to the app, then type the code it shows now.")
                     salt = secrets.token_hex(16)
                     auth = {"salt": salt, "hash": hashed(password, salt), "rounds": ROUNDS, "totp": pending.pop("key"), "last_step": step, "sessions": {}}
-                    fails["count"] = 0
-                    return self.go("/home" if kind == "board" else "/", sign_in(auth))
+                    fails.pop(who, None)
+                    value = sign_in(auth)
+                    try:
+                        os.remove(TOKEN)        # used up: from here on only `remote.py reset` makes a setup link
+                    except OSError:
+                        pass
+                    return self.go("/home" if kind == "board" else "/", value)
                 if url.path == "/door/login" and auth:
                     # Both are always checked, so a wrong password and a wrong code take the same time and say the same thing.
                     right = same(hashed(sent.get("password", ""), auth["salt"], auth["rounds"]), auth["hash"])
                     step = step_of(auth["totp"], code, auth.get("last_step", 0))
                     if not right or step is None:
-                        failed()
+                        failed(who)
                         return self.page(LOGIN % '<p class="bad">The password or the code is not right. A code works once.</p>', 401)
                     auth["last_step"] = step
-                    fails["count"] = 0
+                    fails.pop(who, None)
                     return self.go("/home" if kind == "board" else "/", sign_in(auth))
                 return self.say(404, "not here")
 
@@ -314,6 +341,13 @@ def door(address, port, inner, kind):
             # Only by the address it was started for: a page elsewhere must not be able to reach in under another name.
             if self.headers.get("Host", "") != here:
                 return self.say(403, "use http://" + here)
+            # One plain spelling of an address only, so this door and the program behind it can't read it two ways.
+            if not self.path.startswith("/") or self.path.startswith("//") or "#" in self.path or "\\" in self.path:
+                self.close_connection = True
+                return self.say(400, "not a plain address")
+            if load() is BROKEN:
+                self.close_connection = True
+                return self.say(503, "The sign-in record can't be read. On the computer, run live/remote.py reset")
             url = urlparse(self.path)
             if self.signing(url):
                 return
@@ -329,13 +363,25 @@ def door(address, port, inner, kind):
                         return self.say(200, f.read(), kind="text/html" if url.path == "/home" else "text/plain")
                 except OSError:
                     return self.say(404, "not here")
-            if "/files/" in url.path.lower() or "%" in url.path.split("?")[0]:
+            parts = [p for p in url.path.lower().split("/") if p]
+            if "/files/" in url.path.lower() or "files" in parts or "%" in url.path.split("?")[0]:
+                self.close_connection = True
                 return self.say(403, '{"error":"Files can only be read on the computer the board runs on"}')
+            # What only the sessions on the computer do: say which pane and process they are, and take what was written to them.
+            # From outside, the first would let a pane be named that is not an agent's, and words typed there would be commands.
+            if kind == "board" and parts[:2] == ["api", "sessions"] and (self.command == "PUT" or parts[-2:] == ["notes", "take"]):
+                self.close_connection = True
+                return self.say(403, '{"error":"Only a session on the computer the board runs on can do this"}')
             # The mail page reads, and does the two things its owner can do there: mark as read and answer.
             if kind == "mail" and self.command != "GET" and not (self.command == "POST" and url.path in ("/api/read", "/api/answer")):
+                self.close_connection = True
                 return self.say(405, "the mail page only reads, marks as read and answers")
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > 12_000_000:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= 12_000_000:
+                self.close_connection = True
                 return self.say(413, "too large")
             body = self.rfile.read(length) if length else None
             headers = {k: self.headers[k] for k in PASSED_ON if self.headers.get(k)}
@@ -370,15 +416,25 @@ def main():
                 os.remove(path)
         print("Forgotten. The new setup link ends in /door?token=%s (start the door again first)" % token())
         return
+    if len(sys.argv) == 2 and sys.argv[1] == "signout":
+        auth = load()
+        if not auth or auth is BROKEN:
+            sys.exit("Signing in is not set up, so nobody is signed in")
+        with_none = dict(auth, sessions={})
+        save(with_none)
+        print("Every device is signed out. The password and the authenticator still work")
+        return
     if len(sys.argv) not in (2, 4):
         sys.exit(__doc__)
     address = sys.argv[1]
+    if load() and os.path.exists(TOKEN):
+        os.remove(TOKEN)        # signing in is set up, so the setup token is of no more use
     ports = [int(p) for p in sys.argv[2:4]] or [8792, 8793]
     doors = [door(address, ports[0], 8790, "board"), door(address, ports[1], 8791, "mail")]
     for d in doors[1:]:
         threading.Thread(target=d.serve_forever, daemon=True).start()
     print("board http://%s:%d/   mail http://%s:%d/   %s" % (address, ports[0], address, ports[1],
-          "sign in with password and code" if load() else "set up at /door?token=… (token in remote.token)"), flush=True)
+          "the sign-in record can't be read: run remote.py reset" if load() is BROKEN else "sign in with password and code" if load() else "set up at /door?token=… (token in remote.token)"), flush=True)
     try:
         doors[0].serve_forever()
     except KeyboardInterrupt:

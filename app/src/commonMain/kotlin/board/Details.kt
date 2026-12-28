@@ -283,6 +283,7 @@ private fun AgentCard(client: BoardClient, now: Long, a: AgentView, orchestrator
                     Text("Holds", Modifier.padding(top = 12.dp), color = c.muted, fontSize = 13.sp)
                     a.tasks.forEach { id -> TextButton({ onTask(id) }) { Text(id) } }
                 }
+                if (a.files.isNotEmpty()) Text("Changing now: " + a.files.take(6).joinToString(", ") { it.substringAfterLast('/') } + (if (a.files.size > 6) " and ${a.files.size - 6} more" else ""), fontSize = 14.sp)
                 if (!a.helper) Text((if (s.mail.isNotEmpty()) "Mailbox ${s.mail}, session ${s.id.take(8)}" else "No mailbox yet, session ${s.id.take(8)}"), color = c.muted, fontSize = 13.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilledTonalButton({ scope.launch { tail = client.fetch("/api/sessions/${s.id}/tail") ?: "Its record can't be read from here." } }) { Text(if (tail == null) "What is it doing?" else "Look again") }

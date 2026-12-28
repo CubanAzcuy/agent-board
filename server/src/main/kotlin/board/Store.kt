@@ -9,6 +9,8 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 class Problem(val code: Int, message: String) : Exception(message)
 
 /** A session can be silent this long in the middle of a long build without having given up. */
+/** The code of the run that small jobs go into. */
+const val JOBS = "JOBS"
 private const val STALLED_AFTER_MIN = 30
 
 @Serializable
@@ -212,11 +214,12 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
         val s = read()
         val now = clock()
         val open = s.tasks.filter { it.status == Status.Running || it.status == Status.Review || it.status == Status.Queued }.map { it.id }.toSet()
+        val held = leases().groupBy({ it.holder }, { it.path })
         fun view(se: Session): AgentView {
             // Without a folder there is only the name of its record's folder, which is the path with dashes for slashes.
             val folder = se.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { se.project.substringAfterLast("-git-").substringAfterLast("-Users-").takeLast(40) }
             return AgentView(viewSession(se, now, open), se.parent.isNotEmpty(), se.parent, se.brief, se.transcript, se.calls, se.startedAt, se.activeAt,
-                s.notes.filter { it.session == se.id }.takeLast(5), folder, se.tasks.keys.filter { it in open }.take(12))
+                s.notes.filter { it.session == se.id }.takeLast(5), folder, se.tasks.keys.filter { it in open }.take(12), held[se.id].orEmpty().take(20))
         }
         val mains = s.sessions.filter { it.parent.isEmpty() && !it.ended }.map(::view).filter { it.session.idleMin < 48 * 60 }.sortedBy { it.session.idleMin }
         return mains.flatMap { m ->
@@ -370,6 +373,64 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
         s.copy(sessions = s.sessions.filter { it.id != id && it.activeAt > keep } + new, notes = s.notes + notes, nextNote = s.nextNote + notes.size) to new
     }
 
+    // ---- files being changed. Kept in memory only: a lease lasts minutes, and writing each one down would make every page load the board again.
+    private val leases = mutableListOf<Lease>()
+
+    private fun overlap(a: String, b: String) = a == b || (a.endsWith("/") && b.startsWith(a)) || (b.endsWith("/") && a.startsWith(b))
+
+    /** The leases that still count: not run out, and not held by a session that has closed. */
+    fun leases(): List<Lease> = synchronized(leases) {
+        val now = clock()
+        val closed = read().sessions.filter { it.ended }.map { it.id }.toSet()
+        leases.removeAll { it.until <= now || it.holder in closed }
+        leases.toList()
+    }
+
+    /**
+     * Gives [n].holder every path asked for, or none of them. A path somebody else holds, or a folder around it, or a file inside it, refuses the lot:
+     * taking half would leave two sessions each waiting for the other's half.
+     */
+    fun lease(n: NewLease): List<Lease> = synchronized(leases) {
+        if (!n.holder.matches(Regex("[A-Za-z0-9][A-Za-z0-9_.@/-]{0,120}"))) throw Problem(400, "Bad holder '${n.holder}'")
+        if (n.paths.isEmpty() || n.paths.size > 50) throw Problem(400, "Give 1 to 50 paths")
+        if (n.minutes !in 1..240) throw Problem(400, "minutes must be 1 to 240")
+        val paths = n.paths.map { it.trim() }.distinct()
+        paths.firstOrNull { !it.startsWith("/") || it.length > 500 || it == "/" || "/../" in "$it/" || it.any { c -> c.isISOControl() } }?.let { throw Problem(400, "Bad path '$it': give the full path of a file, or of a folder with / at its end") }
+        val live = leases()
+        val now = clock()
+        paths.forEach { p ->
+            live.firstOrNull { it.holder != n.holder && overlap(it.path, p) }?.let { other ->
+                val left = ((other.until - now) / 60_000 + 1).coerceAtLeast(1)
+                throw Problem(409, "${other.path} is being changed by ${other.name.ifEmpty { other.holder.take(8) }}" + (if (other.task.isNotEmpty()) " for task ${other.task}" else "") +
+                    ". Its lease runs out in $left min unless it changes the file again. Work on something else, or agree with it by mail (post)")
+            }
+        }
+        if (live.count { it.holder == n.holder && it.path !in paths } + paths.size > 200) throw Problem(409, "One session holds at most 200 files. Release some")
+        val name = n.name.take(80).ifEmpty { read().sessions.find { it.id == n.holder }?.mail.orEmpty() }
+        val mine = paths.map { p -> Lease(p, n.holder, name, n.task.take(80), live.find { it.holder == n.holder && it.path == p }?.since ?: now, now + n.minutes * 60_000L) }
+        leases.removeAll { it.holder == n.holder && it.path in paths }
+        leases += mine
+        mine
+    }
+
+    /** Gives files back before their time: the paths named, or all of the holder's when none is named. */
+    fun release(r: Release): Int = synchronized(leases) {
+        val before = leases.size
+        leases.removeAll { it.holder == r.holder && (r.paths.isEmpty() || it.path in r.paths) }
+        before - leases.size
+    }
+
+    /** A small job goes into a run of its own that is always there, so it needs no planning: a title is enough. */
+    fun addJob(j: NewJob): Task {
+        if (j.title.isBlank() || j.title.length > 200) throw Problem(400, "A job needs a title of at most 200 characters")
+        val s = read()
+        val run = s.runs.find { it.code == JOBS } ?: addRun(NewRun("Small jobs", "One-line jobs that need no plan. Any agent with nothing else to do may take one.", maxParallel = 5, code = JOBS))
+        val taken = read().tasks.filter { it.runId == run.id }.map { it.key }.toSet()
+        val key = generateSequence(taken.size + 1) { it + 1 }.map { "j$it" }.first { it !in taken }
+        val api = s.apis.firstOrNull { it.id == "claude-code" } ?: s.apis.first()
+        return addTasks(run.id, listOf(NewTask(key, j.title.trim(), j.info.take(4000), listOf(api.id), priority = j.priority))).first()
+    }
+
     fun addRun(r: NewRun, example: Boolean = false): Run = change { s ->
         if (r.name.isBlank()) throw Problem(400, "A run needs a name")
         if (r.maxParallel !in 1..100) throw Problem(400, "maxParallel must be 1 to 100")
@@ -406,6 +467,7 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
 
     fun viewFile(id: String, index: Int?): FileView {
         val (listed, f) = listedFile(id, index)
+        if (holdsSecrets(f)) return FileView(problem = "The board doesn't show keys, passwords or sign-in records")
         if (f.isDirectory) return FileView(problem = "This is a folder")
         if (!f.isFile) return FileView(problem = "This file doesn't exist")
         if (f.length() > 5_000_000) return FileView(problem = "Too big to show here")
@@ -564,6 +626,25 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
     private fun task(s: State, id: String) = s.tasks.find { it.id == id } ?: throw Problem(404, "No task '$id'")
     private fun checkArea(a: String) = a.trim().also { if (it.length > 24) throw Problem(400, "An area is a short name like Android, at most 24 characters") }
     private fun amount(v: Double?, name: String) { if (v != null && (v < 0 || !v.isFinite())) throw Problem(400, "$name can't be negative") }
+}
+
+private val SECRET_FOLDERS = listOf(".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", ".config/gh", ".config/gcloud", ".config/op",
+    "Library/Keychains", "Library/Cookies", "Library/Application Support/com.apple.TCC")
+private val SECRET_NAMES = setOf(".netrc", ".npmrc", ".pypirc", ".git-credentials", ".claude.json", "credentials", "credentials.json", ".credentials.json",
+    "remote.auth.json", "remote.token", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ed25519_sk", "id_ecdsa_sk")
+private val SECRET_ENDINGS = listOf(".pem", ".key", ".p12", ".pfx", ".keychain", ".keychain-db", ".kdbx", ".jks", ".keystore")
+
+/**
+ * True for a file that is a key, a password store or a sign-in record. Any path can be listed on a task, so these are never shown,
+ * whoever asks. The real place is judged, so a link to such a file is no way round.
+ */
+internal fun holdsSecrets(file: File): Boolean {
+    val real = try { file.canonicalFile } catch (e: java.io.IOException) { return true }
+    val home = File(System.getProperty("user.home")).let { try { it.canonicalPath } catch (e: java.io.IOException) { it.absolutePath } }
+    val path = real.path.lowercase()
+    val name = real.name.lowercase()
+    return SECRET_FOLDERS.any { (home + "/" + it).lowercase().let { folder -> path == folder || path.startsWith("$folder/") } } ||
+        name in SECRET_NAMES || name == ".env" || name.startsWith(".env.") || SECRET_ENDINGS.any { name.endsWith(it) }
 }
 
 /** What changed in [file] since the last commit, or a note saying why there is nothing to show. */

@@ -146,6 +146,41 @@ class RulesTest {
     }
 }
 
+/**
+ * Leases, checked the way docs/leases.tla states them: whatever sessions ask for, in whatever order, and however time passes,
+ * no file is ever in the hands of two of them, and a refused request changes nothing.
+ */
+class LeaseTest {
+    private var now = 1_000_000L
+    private val store = Store(createTempDirectory("leases").toFile().resolve("b.json")) { now }
+    private fun apart(a: String, b: String) = a != b && !(a.endsWith("/") && b.startsWith(a)) && !(b.endsWith("/") && a.startsWith(b))
+
+    @Test fun noFileIsEverHeldByTwo() {
+        val paths = listOf("/r/", "/r/a", "/r/b", "/r/d/", "/r/d/x", "/r/d/y", "/s/a", "/s/", "/ra")
+        val holders = listOf("one", "two", "three")
+        for (seed in 1..20) {
+            val random = Random(seed)
+            repeat(400) {
+                val before = store.leases()
+                val who = holders.random(random)
+                when (random.nextInt(10)) {
+                    0 -> now += random.nextLong(1, 12) * 60_000
+                    1 -> store.release(Release(who, if (random.nextBoolean()) emptyList() else listOf(paths.random(random))))
+                    else -> {
+                        val asked = List(random.nextInt(1, 4)) { paths.random(random) }
+                        try { store.lease(NewLease(who, asked, minutes = random.nextInt(1, 20))) }
+                        catch (e: Problem) { assertEquals(before, store.leases(), "a refused request changes nothing") }
+                    }
+                }
+                val live = store.leases()
+                for (a in live) for (b in live) if (a.holder != b.holder) assertTrue(apart(a.path, b.path), "seed $seed: ${a.holder} has ${a.path} while ${b.holder} has ${b.path}")
+                assertTrue(live.all { it.until > now }, "a lease that ran out is gone")
+            }
+            store.release(Release("one")); store.release(Release("two")); store.release(Release("three"))
+        }
+    }
+}
+
 /** Who can still carry on with a silent task, checked with a clock that is moved by hand. */
 class StrandedTest {
     private var now = 1_000_000_000L

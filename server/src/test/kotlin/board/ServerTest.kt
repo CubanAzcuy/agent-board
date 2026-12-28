@@ -61,6 +61,15 @@ class ServerTest {
         assertTrue("one\\ntwo" in client.get("/api/tasks/r1-a/files/0").bodyAsText())
         assertTrue("doesn't exist" in client.get("/api/tasks/r1-a/files/1").bodyAsText())
         assertEquals(404, client.get("/api/tasks/r1-a/files/2").status.value)
+        // Keys and sign-in records are never shown, by name, by folder, or through a link to one.
+        val key = java.io.File(f.parentFile, "id_ed25519").also { it.writeText("PRIVATE") }
+        val link = java.io.File(f.parentFile, "notes.txt").also { java.nio.file.Files.createSymbolicLink(it.toPath(), key.toPath()) }
+        val secrets = listOf(key.path, link.path, "~/.ssh/config", java.io.File(f.parentFile, ".env.local").also { it.writeText("A=1") }.path)
+        send("PATCH", "/api/tasks/r1-a", """{"files":[${secrets.joinToString(",") { """{"path":"$it"}""" }}]}""")
+        for (i in secrets.indices) {
+            val shown = client.get("/api/tasks/r1-a/files/$i").bodyAsText()
+            assertTrue("doesn't show keys" in shown && "PRIVATE" !in shown, "${secrets[i]} was shown: $shown")
+        }
     }
 
     @Test fun showsWhatChangedSinceTheLastCommit() = board {
@@ -270,6 +279,39 @@ class ServerTest {
         send("POST", "/api/sessions/killed/notes", """{"text":"are you there"}""")
         assertFalse("killed" in boardJson.decodeFromString<List<AgentView>>(client.get("/api/agents").bodyAsText()).map { it.session.id })
         assertEquals(409, send("POST", "/api/sessions/killed/notes", """{"text":"again"}""").status.value)
+    }
+
+    @Test fun aFileIsGivenToOneSessionAtATime() = board {
+        fun body(holder: String, vararg paths: String, minutes: Int = 10) = """{"holder":"$holder","paths":[${paths.joinToString(",") { "\"$it\"" }}],"minutes":$minutes}"""
+        assertEquals(201, send("POST", "/api/leases", body("one", "/w/a.kt", "/w/b.kt")).status.value)
+        assertEquals(201, send("POST", "/api/leases", body("one", "/w/a.kt")).status.value, "its own file again: renewed")
+        val refused = send("POST", "/api/leases", body("two", "/w/c.kt", "/w/b.kt"))
+        assertEquals(409, refused.status.value)
+        assertTrue("/w/b.kt" in refused.bodyAsText())
+        // All or nothing: the file that was free was not taken either.
+        assertEquals(201, send("POST", "/api/leases", body("three", "/w/c.kt")).status.value)
+        // A folder and what lies in it get in each other's way, both ways round.
+        assertEquals(409, send("POST", "/api/leases", body("two", "/w/")).status.value)
+        assertEquals(201, send("POST", "/api/leases", body("two", "/x/")).status.value)
+        assertEquals(409, send("POST", "/api/leases", body("one", "/x/deep/file.kt")).status.value)
+        assertEquals(201, send("POST", "/api/leases", body("one", "/xy.kt")).status.value, "a name that only begins the same is another file")
+        for (bad in listOf("relative.kt", "/", "/a/../b")) assertEquals(400, send("POST", "/api/leases", body("one", bad)).status.value, bad)
+        assertEquals(400, send("POST", "/api/leases", body("one", "/w/z.kt", minutes = 0)).status.value)
+        // Given back, it is free. A closed session holds nothing.
+        send("POST", "/api/leases/release", """{"holder":"one","paths":["/w/b.kt"]}""")
+        assertEquals(201, send("POST", "/api/leases", body("two", "/w/b.kt")).status.value)
+        send("PUT", "/api/sessions/three", """{"id":"x","activeAt":${System.currentTimeMillis()},"ended":true}""")
+        assertEquals(201, send("POST", "/api/leases", body("two", "/w/c.kt")).status.value)
+        assertFalse("three" in client.get("/api/leases").bodyAsText())
+    }
+
+    @Test fun aSmallJobNeedsOnlyATitle() = board {
+        assertEquals(400, send("POST", "/api/jobs", """{"title":" "}""").status.value)
+        val first = boardJson.decodeFromString<Task>(send("POST", "/api/jobs", """{"title":"Fix the typo on the start page"}""").bodyAsText())
+        val second = boardJson.decodeFromString<Task>(send("POST", "/api/jobs", """{"title":"Rename the folder","info":"docs to guide"}""").bodyAsText())
+        assertEquals(first.runId, second.runId, "one run holds them all")
+        assertEquals(listOf("j1", "j2", Status.Queued), listOf(first.key, second.key, second.status))
+        assertEquals(200, send("POST", "/api/tasks/JOBS-j1/claim", """{"agent":"a"}""").status.value, "any agent may take one")
     }
 
     @Test fun runsHaveShortCodes() = board {

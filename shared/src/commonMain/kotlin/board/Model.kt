@@ -250,7 +250,9 @@ data class Session(
 @Serializable
 data class AgentView(val session: SessionView, val helper: Boolean, val parent: String, val brief: String, val transcript: String, val calls: Int, val startedAt: Long, val activeAt: Long, val notes: List<Note> = emptyList(),
     /** The folder it works in, and the open tasks it holds: so a session can be told from the others. */
-    val where: String = "", val tasks: List<String> = emptyList())
+    val where: String = "", val tasks: List<String> = emptyList(),
+    /** The files it is changing now: nobody else is given these. */
+    val files: List<String> = emptyList())
 
 /** After this long without a report the board looks at the agent itself and says whether it is at work. */
 const val CHECK_AFTER_MIN = 30
@@ -318,6 +320,19 @@ data class NewTask(
 )
 
 @Serializable data class NewTasks(val tasks: List<NewTask>)
+
+/** A small job: one line somebody wants done, with no run to plan around it. */
+@Serializable data class NewJob(val title: String, val info: String = "", val priority: Priority = Priority.Normal)
+
+/**
+ * A file somebody is changing. While it lasts nobody else is given the same file, or a folder it lies in.
+ * It ends by itself: a lease is a few minutes long and is renewed by every change, so a session that goes away frees its files without a word.
+ */
+@Serializable data class Lease(val path: String, val holder: String, val name: String = "", val task: String = "", val since: Long = 0, val until: Long = 0)
+
+/** [holder] is the session (helpers use the id of the session that started them). A path that ends in / is a whole folder. */
+@Serializable data class NewLease(val holder: String, val paths: List<String>, val name: String = "", val task: String = "", val minutes: Int = 10)
+@Serializable data class Release(val holder: String, val paths: List<String> = emptyList())
 @Serializable data class Claim(val agent: String = "", val model: String = "")
 
 @Serializable

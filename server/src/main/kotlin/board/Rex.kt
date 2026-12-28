@@ -23,18 +23,23 @@ object Rex {
         return p.exitValue() to out
     }
 
-    /** True while process [pid] is Claude Code. A session reports the pid it runs as; when that is gone, so is whoever would read. */
-    fun claudeIn(pid: Long): Boolean {
+    /**
+     * True while process [pid] is Claude Code. A session reports the pid it runs as; when that is gone, so is whoever would read.
+     * With [block], the process must also be one that was started in that pane: the pane and the pid both come from whoever reported
+     * the session, and without this any pane could be named beside the pid of some Claude Code elsewhere.
+     */
+    fun claudeIn(pid: Long, block: String? = null): Boolean {
         if (pid <= 1) return false
-        val p = ProcessBuilder("/bin/ps", "-o", "command=", "-p", pid.toString()).redirectErrorStream(true).start()
-        val name = p.inputStream.bufferedReader().readText().trim()
+        // "eww" adds the environment the process was started with, which is where Rex names the pane.
+        val p = ProcessBuilder("/bin/ps", if (block == null) "-o" else "eww", *(if (block == null) arrayOf("command=") else arrayOf("-o", "command=")), "-p", pid.toString()).redirectErrorStream(true).start()
+        val words = p.inputStream.bufferedReader().readText().trim().split(' ')
         p.waitFor(3, TimeUnit.SECONDS)
-        return name.substringBefore(' ').substringAfterLast('/') == "claude"
+        return words.first().substringAfterLast('/') == "claude" && (block == null || "REX_BLOCK=$block" in words)
     }
 
     private fun pane(se: Session): String {
         if (!se.rex.matches(Regex("block:[0-9a-f-]{36}"))) throw Problem(409, "This session does not run in a Rex pane the board knows")
-        if (!claudeIn(se.pid)) throw Problem(409, "Claude Code is no longer running in that pane, so nothing was typed there")
+        if (!claudeIn(se.pid, se.rex)) throw Problem(409, "Claude Code is no longer running in that pane, so nothing was typed there")
         return se.rex
     }
 

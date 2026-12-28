@@ -24,7 +24,10 @@ fun main() {
     val host = System.getenv("HOST") ?: "127.0.0.1"
     val port = System.getenv("PORT")?.toInt() ?: 8790
     val token = System.getenv("BOARD_TOKEN")?.takeIf { it.isNotBlank() }
-    require(token != null || host in listOf("127.0.0.1", "localhost")) { "Set BOARD_TOKEN before opening the board to other machines (HOST=$host)" }
+    val local = host in listOf("127.0.0.1", "localhost")
+    require(token != null || local) { "Set BOARD_TOKEN before opening the board to other machines (HOST=$host)" }
+    // Nothing slows down guessing the token, so its length has to.
+    require(token == null || local || token.length >= 32) { "BOARD_TOKEN needs at least 32 characters when the board is open to other machines (HOST=$host)" }
     val store = Store(File(System.getenv("BOARD_DATA") ?: "data/board.json"))
     println("Agent board: http://$host:$port")
     embeddedServer(CIO, port = port, host = host) { board(store, ApiChecks(), token) }.start(wait = true)
@@ -53,6 +56,10 @@ fun Application.board(store: Store, checks: ApiChecks, token: String?) {
                 val board = store.boardSince(call.request.queryParameters["since"], apis())
                 if (board == null) call.respond(HttpStatusCode.NoContent) else call.respond(board)
             }
+            get("/leases") { call.respond(store.leases()) }
+            post("/leases") { call.respond(HttpStatusCode.Created, store.lease(call.body())) }
+            post("/leases/release") { call.respond(mapOf("released" to store.release(call.body()))) }
+            post("/jobs") { call.respond(HttpStatusCode.Created, store.addJob(call.body())) }
             get("/agents") { call.respond(withContext(Dispatchers.IO) { store.allAgents() }) }
             get("/tasks/{id}/agents") { call.respond(store.agents(store.taskId(call.id()))) }
             post("/sessions/{id}/notes") { call.respond(HttpStatusCode.Created, store.addNote(call.id(), call.body())) }

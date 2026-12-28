@@ -147,6 +147,16 @@ Each one shows where it works, whether it is working or idle, the context it beg
 
 A session leaves the list when it closes. One that was killed or crashed is closed by the board when its process is gone, and a note it never read goes with it.
 
+## Files and small jobs
+
+**Leases** keep two sessions from changing the same file at once. A session asks for a file (`POST /api/leases`), gets it for ten minutes, and keeps it by changing it again. Anybody else who asks is told who has it and for how long. A folder (a path ending in `/`) and the files in it count together. A lease ends by itself, and a closed session holds nothing. Leases live in memory only: a restart of the board frees every file.
+
+`hooks/lease.py` does the asking by itself. Add it to `~/.claude/settings.json` as a `PreToolUse` hook on `Edit|Write|NotebookEdit`. It never refuses anything when the board is down, and never asks for a file in a temporary folder. `BOARD_LEASE=0` turns it off for one session.
+
+The rules are in `docs/leases.tla`, and `LeaseTest` checks them with random steps: no file is ever in two hands, and a refused request changes nothing.
+
+**Small jobs** need only a title: `POST /api/jobs {"title": "..."}`, or the box on the home page. They wait in a run of their own, JOBS, for any agent that is free.
+
 ## Running it all the time
 
 `./board` rebuilds and runs in your terminal. To keep a build running on its own:
@@ -168,12 +178,13 @@ A session leaves the list when it closes. One that was killed or crashed is clos
 The board answers on this computer only. Two ways to reach it from elsewhere:
 
 - **On your own network or VPN**: `live/remote.py ADDRESS` listens on `ADDRESS:8792` (board) and `ADDRESS:8793` (mail page). Signing in takes a password and a six-digit code from an authenticator app.
-  - **First time**: open `http://ADDRESS:8792/door?token=TOKEN` (the token is in `live/remote.token`). Choose a password, add the key it shows to your authenticator, type one code. After that the token opens nothing
-  - **After that**: `http://ADDRESS:8792/` asks for the password and a code, and keeps that device signed in for 30 days. `/door/out` signs it out
+  - **First time**: open `http://ADDRESS:8792/door?token=TOKEN` (the token is in `live/remote.token`). Choose a password, add the key it shows to your authenticator, type one code. The token file is then deleted, so the link opens nothing
+  - **After that**: `http://ADDRESS:8792/` asks for the password and a code, and keeps that device signed in for 30 days. `/door/out` signs it out, and `live/remote.py signout` on this computer signs out every device
   - **What is kept** in `live/remote.auth.json`, readable by you only: a salted PBKDF2 hash of the password (never the password), the authenticator key, and a hash of each sign-in
-  - Five wrong tries lock signing in for 5 minutes, then longer. A code works once
+  - Five wrong tries from one address lock signing in for that address for 5 minutes, then longer. A code works once
+  - If `live/remote.auth.json` is damaged the door lets nobody in until `live/remote.py reset`
   - **Lost the password or the phone**: on this computer run `live/remote.py reset`, start the door again, and use the new setup link
-  - It is plain HTTP: what you type is protected by the VPN, not by the door. Never put it on the internet. Files on the computer can't be read through it
+  - It is plain HTTP: what you type is protected by the VPN, not by the door. Never put it on the internet. Files on the computer can't be read through it, and a session can't be registered through it: only sessions on this computer say which terminal pane they are
   - **Home page**: `http://ADDRESS:8792/home` is where signing in lands. It says what needs you, gives live numbers, links to the board, the agents and the mail, and lists every change asked for or suggested (`docs/changes.md`)
 - **On the internet**: set `HOST=0.0.0.0` and a long random `BOARD_TOKEN`, put HTTPS in front, and visit `https://your-site/#token=YOUR_TOKEN`.
 

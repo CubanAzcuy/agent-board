@@ -89,6 +89,11 @@ Errors come back as {"error": "..."}. Unknown fields are rejected.
    POST /api/sessions/ID/notes {"text","task"}   the user writes to a session from the board. Its hook hands it over when the session next pauses
    POST /api/sessions/ID/type  {"text"}   for the user: types into that session's terminal pane now. Agents write to each other with post, never with this
    GET /api/sessions/ID/screen what its terminal pane shows.   POST /api/sessions/ID/open  brings it to the front in Rex
+   POST /api/jobs  {"title","info"}       a small job with no run around it. It lands in the run JOBS, queued, for any agent that is free
+   POST /api/leases  {"holder":"SESSION","paths":["/full/path"],"task":"ID","minutes":10}   say which files you are changing. 409 names who has one already:
+                               then leave that file alone. A lease ends by itself; change the file again or post again to keep it. A path ending in / is a folder.
+                               (When the lease hook is installed this happens by itself on every edit.)
+   POST /api/leases/release  {"holder":"SESSION"}   give them back early.   GET /api/leases  who is changing what
    GET /api/agents             every session that is still there, with its context, and its helpers at work
    GET /api/sessions/ID/tail   the last things that session said and did, as text
    Name the task id (like r3-nav-bars) in a subagent's prompt, so the board can show the subagent on that task.
