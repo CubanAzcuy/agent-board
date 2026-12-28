@@ -9,7 +9,7 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Still to do: suggested
 
-- Install Rust and run `swift/build.sh` once: it then pulls and builds the tla-rs model checker and runs `docs/leases.tla` through it. Until then nobody knows whether that checker accepts the model as written
+- Run `swift/build.sh` once (Rust is installed now): it pulls and builds the tla-rs model checker and runs `docs/leases.tla` through it. After that every `swift build` runs the model check by itself. Until the first run nobody knows whether that checker accepts the model as written
 - Swift board on Windows: the socket code would have to be written for Winsock. Say if you want it
 - Look at the full (canvas) board's Agents window on a real screen: a headless browser cannot draw that page, so it is the one thing nobody has seen
 
