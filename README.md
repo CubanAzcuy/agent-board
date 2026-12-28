@@ -157,7 +157,7 @@ A session leaves the list when it closes. One that was killed or crashed is clos
 
 `hooks/lease.py` does the asking by itself. Add it to `~/.claude/settings.json` as a `PreToolUse` hook on `Edit|Write|NotebookEdit`. It never refuses anything when the board is down, and never asks for a file in a temporary folder. `BOARD_LEASE=0` turns it off for one session.
 
-The rules are in `docs/leases.tla`, and `LeaseTest` checks them with random steps: no file is ever in two hands, and a refused request changes nothing.
+`board check-leases` tries every order of events on them (see Tests), and `LeaseTest` checks the Kotlin ones with random steps: no file is ever in two hands, and a refused request changes nothing.
 
 **Small jobs** need only a title: `POST /api/jobs {"title": "..."}`, or the box on the home page. They wait in a run of their own, JOBS, for any agent that is free.
 
@@ -229,6 +229,12 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
 - `ServerTest`: the API, one behaviour per test.
 - `RulesTest`: every status step from every status, then 8,000 random steps with the promises in `docs/task-states.md` checked after each. It also draws that file: after changing the rules, copy `server/build/task-states.md` to `docs/`.
 - `StrandedTest`: who can still carry on with a silent task, with a clock moved by hand.
+
+**Every order of events on the leases.**
+
+    swift/.build/release/board check-leases
+
+Tries every order in which two agents can ask for files, give them back, close, open again and let time pass, on the board's own lease code, and stops at the first order that breaks a promise, printing the steps. It is the idea of a model checker such as TLA+'s, without a second description of the rules and without Java. Run it after any change to the leases.
 
 **The two servers against each other.** Start both on spare ports, each with its own copy of the same `board.json`, then:
 

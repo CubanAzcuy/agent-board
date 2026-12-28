@@ -3,6 +3,7 @@ import Foundation
 // The agent board's server. Same API, same file, same rules as the Kotlin one in ../server.
 
 setvbuf(stdout, nil, _IOLBF, 0)
+if CommandLine.arguments.dropFirst().first == "check-leases" { exit(checkLeases() ? 0 : 1) }
 let env = ProcessInfo.processInfo.environment
 let host = env["HOST"] ?? "127.0.0.1"
 let port = Int(env["PORT"] ?? "") ?? 8790
