@@ -10,7 +10,7 @@ Add a line here when something new comes up; move it when it is done.
 ## Still to do: suggested
 
 - Swift board on Windows: the socket code would have to be written for Winsock. Say if you want it
-- Look at the full (canvas) board's Agents window on a real screen: a headless browser cannot draw that page, so it is the one thing nobody has seen
+- Small flaw in the full board's Agents window: at its bottom edge a strip of the page behind shows through
 
 ## Closed without a change
 
@@ -117,6 +117,7 @@ Add a line here when something new comes up; move it when it is done.
 ## Done: checks on the Swift board and at phone size (2026-12-28)
 
 - Typing to an agent, reading its terminal, showing its pane and following a helper in a new tab: all tried through the live Swift board on a throwaway pane. After the pane closed the board refused to type (409) and dropped the session from the list
+- The full board in a real browser window (1400 wide): it draws, Agents opens its window with each agent's context, held tasks and buttons, and "What is it doing?" shows the agent's last steps
 - Home page, mail page, plain board and Agents list drawn in a browser set to a phone's screen (390 wide): nothing is wider than the screen, the live numbers load, "What is it doing?" opens. Not yet touched on a real phone by anyone but you
 
 ## Done: checks
