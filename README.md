@@ -210,6 +210,12 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
   - If `live/remote.auth.json` is damaged the door lets nobody in until `live/remote.py reset`
   - **Lost the password or the phone**: on this computer run `live/remote.py reset`, start the door again, and use the new setup link
   - It is plain HTTP: what you type is protected by the VPN, not by the door. Never put it on the internet. Files on the computer can't be read through it, and a session can't be registered through it: only sessions on this computer say which terminal pane they are
+- **The door in Swift**: `board door ADDRESS` is the same door inside the Swift board's program (`swift/Sources/board/Door.swift`), with the same pages, rules and files, so `live/remote.py` is no longer needed. `board door reset` and `board door signout` do what the Python ones do.
+  - It keeps the same `live/remote.auth.json`: each door signs in with the record the other one wrote, so switching signs nobody out
+  - To use it, write `swift` into `live/door-engine`, stop the running door, and the watchdog starts the Swift one. If that one does not answer, it starts `live/remote.py` instead
+  - Its hash functions (SHA-256, SHA-1, HMAC, PBKDF2) are written out in `Hashes.swift`, so it needs Foundation only. `board door check` tries them on the published test answers, and the watchdog runs that before every start
+  - Checked on 2026-12-28 against the Python door: 102 requests to each (setup, signing in, wrong tries, lock-out, signed out, files refused, pass-through, mail), all the same but two. A request that claims a body over 11 MB is dropped where Python answers 413, and an address starting `//` is refused with 400 where Python lets it through as `/`
+  - On Linux it builds and passes its check, but leaves answers unpacked there unless zlib's headers are installed
   - **Home page**: `http://ADDRESS:8792/home` is where signing in lands. It says what needs you, gives live numbers, links to the board, the agents and the mail, and lists every change asked for or suggested (`docs/changes.md`)
 - **On the internet**: set `HOST=0.0.0.0` and a long random `BOARD_TOKEN`, put HTTPS in front, and visit `https://your-site/#token=YOUR_TOKEN`.
 

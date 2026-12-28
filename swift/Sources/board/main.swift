@@ -4,6 +4,7 @@ import Foundation
 
 setvbuf(stdout, nil, _IOLBF, 0)
 if CommandLine.arguments.dropFirst().first == "check-leases" { exit(checkLeases() ? 0 : 1) }
+if CommandLine.arguments.dropFirst().first == "door" { runDoor(Array(CommandLine.arguments.dropFirst(2))) }
 let env = ProcessInfo.processInfo.environment
 let host = env["HOST"] ?? "127.0.0.1"
 let port = Int(env["PORT"] ?? "") ?? 8790

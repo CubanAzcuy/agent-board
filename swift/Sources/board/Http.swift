@@ -18,6 +18,8 @@ struct Request {
     var query: [String: String]
     var headers: [String: String]   // names in lower case
     var body: Data
+    var target = ""             // as it was sent: the path and the query, nothing decoded
+    var peer = ""               // the address it came from
     var host: String { (headers["host"] ?? "").replacingOccurrences(of: ":\\d+$", with: "", options: .regularExpression) }
     var isJson: Bool { (headers["content-type"] ?? "").lowercased().before(first: ";").trimmed == "application/json" }
 }
@@ -33,7 +35,7 @@ struct Response {
 }
 
 private let reasons = [200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
-                       409: "Conflict", 413: "Payload Too Large", 415: "Unsupported Media Type", 500: "Internal Server Error", 502: "Bad Gateway", 504: "Gateway Timeout"]
+                       409: "Conflict", 303: "See Other", 429: "Too Many Requests", 503: "Service Unavailable", 413: "Payload Too Large", 415: "Unsupported Media Type", 500: "Internal Server Error", 502: "Bad Gateway", 504: "Gateway Timeout"]
 
 private func sendAll(_ fd: Int32, _ data: Data) {
     data.withUnsafeBytes { raw in
@@ -46,7 +48,7 @@ private func sendAll(_ fd: Int32, _ data: Data) {
     }
 }
 
-private func readRequest(_ fd: Int32) -> Request? {
+private func readRequest(_ fd: Int32, lenient: Bool) -> Request? {
     var buffer = Data()
     var chunk = [UInt8](repeating: 0, count: 65536)
     let end = Data("\r\n\r\n".utf8)
@@ -73,7 +75,7 @@ private func readRequest(_ fd: Int32) -> Request? {
     }
     let target = String(first[1])
     let rawPath = target.before(first: "?")
-    guard let path = rawPath.removingPercentEncoding else { return nil }
+    guard let path = rawPath.removingPercentEncoding ?? (lenient ? rawPath : nil) else { return nil }
     var query: [String: String] = [:]
     if target.contains("?") {
         for pair in target.after(first: "?").split(separator: "&") {
@@ -81,10 +83,11 @@ private func readRequest(_ fd: Int32) -> Request? {
             query[p.before(first: "=").removingPercentEncoding ?? ""] = p.contains("=") ? (p.after(first: "=").replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? "") : ""
         }
     }
-    return Request(method: String(first[0]), path: path, query: query, headers: headers, body: body.prefix(length))
+    return Request(method: String(first[0]), path: path, query: query, headers: headers, body: body.prefix(length), target: target)
 }
 
-func serve(host: String, port: Int, handler: @escaping (Request) -> Response) throws -> Never {
+/// `lenient` hands on an address that is not well formed, so the handler can refuse it in words (the door does).
+func serve(host: String, port: Int, lenient: Bool = false, handler: @escaping (Request) -> Response) throws -> Never {
     signal(SIGPIPE, SIG_IGN)
     let fd = socket(AF_INET, streamType, 0)
     var yes: Int32 = 1
@@ -96,14 +99,20 @@ func serve(host: String, port: Int, handler: @escaping (Request) -> Response) th
     let bound = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
     if bound != 0 || listen(fd, 128) != 0 { throw Problem(500, "Port \(port) on \(host) can't be used: \(String(cString: strerror(errno)))") }
     while true {
-        let client = accept(fd, nil, nil)
+        var from = sockaddr_in()
+        var fromSize = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let client = withUnsafeMutablePointer(to: &from) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { accept(fd, $0, &fromSize) } }
         if client < 0 { continue }
+        var name = [CChar](repeating: 0, count: 64)
+        inet_ntop(AF_INET, &from.sin_addr, &name, socklen_t(name.count))
+        let peer = String(cString: name)
         Thread.detachNewThread {
             var wait = timeval(tv_sec: 30, tv_usec: 0)
             setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
             setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
             defer { close(client) }
-            guard let request = readRequest(client) else { return }
+            guard var request = readRequest(client, lenient: lenient) else { return }
+            request.peer = peer
             let r = handler(request)
             var head = "HTTP/1.1 \(r.code) \(reasons[r.code] ?? "Status")\r\nContent-Length: \(r.body.count)\r\nConnection: close\r\n"
             if !r.type.isEmpty { head += "Content-Type: \(r.type)\r\n" }
@@ -111,4 +120,54 @@ func serve(host: String, port: Int, handler: @escaping (Request) -> Response) th
             sendAll(client, Data((head + "\r\n").utf8) + (request.method == "HEAD" ? Data() : r.body))
         }
     }
+}
+
+/// Asks a server on this computer and reads the whole answer. nil when it does not answer.
+func ask(port: Int, method: String, target: String, headers: [String: String] = [:], body: Data = Data(), timeout: Int = 30) -> (code: Int, headers: [String: String], body: Data)? {
+    let fd = socket(AF_INET, streamType, 0)
+    if fd < 0 { return nil }
+    defer { close(fd) }
+    var wait = timeval(tv_sec: timeout, tv_usec: 0)
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+    var addr = sockaddr_in()
+    addr.sin_family = sa_family_t(AF_INET)
+    addr.sin_port = in_port_t(port).bigEndian
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr)
+    let ok = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+    if ok != 0 { return nil }
+    var head = "\(method) \(target) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\n"
+    for (k, v) in headers { head += "\(k): \(v)\r\n" }
+    if !body.isEmpty || ["POST", "PUT", "PATCH"].contains(method) { head += "Content-Length: \(body.count)\r\n" }
+    sendAll(fd, Data((head + "\r\n").utf8) + body)
+    var all = Data()
+    var chunk = [UInt8](repeating: 0, count: 65536)
+    while true {
+        let n = recv(fd, &chunk, chunk.count, 0)
+        if n < 0 { return nil }
+        if n == 0 { break }
+        all.append(contentsOf: chunk[0..<n])
+        if all.count > 64_000_000 { return nil }
+    }
+    guard let headEnd = all.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+    let lines = String(decoding: all[..<headEnd.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+    let first = lines[0].split(separator: " ")
+    guard first.count >= 2, let code = Int(first[1]) else { return nil }
+    var got: [String: String] = [:]
+    for l in lines.dropFirst() { if let c = l.firstIndex(of: ":") { got[l[..<c].lowercased()] = String(l[l.index(after: c)...]).trimmed } }
+    var rest = Data(all[headEnd.upperBound...])
+    if (got["transfer-encoding"] ?? "").lowercased().contains("chunked") {
+        var out = Data()
+        while let lineEnd = rest.range(of: Data("\r\n".utf8)) {
+            let size = Int(String(decoding: rest[..<lineEnd.lowerBound], as: UTF8.self).before(first: ";").trimmed, radix: 16) ?? 0
+            if size == 0 { break }
+            let from = lineEnd.upperBound
+            guard rest.distance(from: from, to: rest.endIndex) >= size else { return nil }
+            let to = rest.index(from, offsetBy: size)
+            out.append(rest[from..<to])
+            rest = Data(rest[to...].dropFirst(2))
+        }
+        rest = out
+    } else if let n = Int(got["content-length"] ?? ""), n >= 0, n <= rest.count { rest = rest.prefix(n) }
+    return (code, got, method == "HEAD" ? Data() : rest)
 }

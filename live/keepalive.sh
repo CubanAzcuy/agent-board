@@ -9,14 +9,14 @@ up() { curl -s -m 5 -o /dev/null "$1" || { sleep 10; curl -s -m 5 -o /dev/null "
 while true; do
   # live/engine says which board runs: "swift" (live/board-swift, built from swift/) or anything else for the Kotlin one.
   # If the Swift one does not answer after starting, the Kotlin one is started in its place: both read the same file.
-  if ! up http://127.0.0.1:8790/api && ! pgrep -f "agent-board/live/server/li[b]" >/dev/null && ! pgrep -f "^live/board-swif[t]" >/dev/null; then
+  if ! up http://127.0.0.1:8790/api && ! pgrep -f "agent-board/live/server/li[b]" >/dev/null && ! pgrep -f "^live/board-swif[t]$" >/dev/null; then
     if [ "$(head -1 "$B/live/engine" 2>/dev/null)" = swift ] && [ -x "$B/live/board-swift" ] && [ -f "$B/live/res/guide.txt" ]; then
       echo "$(date '+%F %T') board was down: starting it (swift)" >> "$LOG"
       (cd "$B" && PORT=8790 BOARD_RES="$B/live/res" nohup live/board-swift >> data/server.log 2>&1 &)
       sleep 8
       if ! up http://127.0.0.1:8790/api; then
         echo "$(date '+%F %T') the swift board did not answer: starting the kotlin one instead" >> "$LOG"
-        pkill -f "^live/board-swif[t]"
+        pkill -f "^live/board-swif[t]$"
         (cd "$B" && PORT=8790 nohup live/server/bin/server >> data/server.log 2>&1 &)
       fi
     else
@@ -29,11 +29,23 @@ while true; do
     (cd "$P" && nohup /usr/bin/python3 ./post serve >/dev/null 2>&1 &)
   fi
   # The door can only listen while its address exists: off the VPN it is tried again every round, and says so once an hour.
-  if [ -s "$B/live/door.address" ] && ! pgrep -f "live/remote.p[y]" >/dev/null; then
+  # live/door-engine says which door runs: "swift" (live/board-swift door) or anything else for live/remote.py.
+  # Both keep the same sign-in record, so whoever is signed in stays signed in. If the Swift one does not answer, the Python one is started.
+  if [ -s "$B/live/door.address" ] && ! pgrep -f "live/remote.p[y]" >/dev/null && ! pgrep -f "^live/board-swif[t] door" >/dev/null; then
     A=$(head -1 "$B/live/door.address" | tr -cd '0-9a-fA-F.:')
     N=$(date +%s)
     [ $((N - ${SAID:-0})) -ge 3600 ] && { echo "$(date '+%F %T') door was down: starting it on $A" >> "$LOG"; SAID=$N; }
-    (cd "$B" && nohup /usr/bin/python3 live/remote.py "$A" >> "$HOME/Library/Logs/agent-door.out" 2>&1 &)
+    if [ "$(head -1 "$B/live/door-engine" 2>/dev/null)" = swift ] && [ -x "$B/live/board-swift" ] && "$B/live/board-swift" door check >/dev/null 2>&1; then
+      (cd "$B" && nohup live/board-swift door "$A" >> "$HOME/Library/Logs/agent-door.out" 2>&1 &)
+      sleep 3
+      if ! curl -s -m 5 -o /dev/null "http://$A:8792/door"; then
+        echo "$(date '+%F %T') the swift door did not answer: starting the python one instead" >> "$LOG"
+        pkill -f "^live/board-swif[t] door"
+        (cd "$B" && nohup /usr/bin/python3 live/remote.py "$A" >> "$HOME/Library/Logs/agent-door.out" 2>&1 &)
+      fi
+    else
+      (cd "$B" && nohup /usr/bin/python3 live/remote.py "$A" >> "$HOME/Library/Logs/agent-door.out" 2>&1 &)
+    fi
   fi
   # Every five minutes: write to the owner's inbox about what has gone wrong since the last look.
   T=$(date +%s)

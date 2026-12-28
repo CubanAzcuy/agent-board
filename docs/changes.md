@@ -9,6 +9,7 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Still to do: suggested
 
+- Switch the live door to the Swift one (`live/door-engine`): built and checked against the Python door, waiting for your yes
 - Swift board on Windows: the socket code would have to be written for Winsock. Say if you want it
 - Small flaw in the full board's Agents window: at its bottom edge a strip of the page behind shows through
 
@@ -113,6 +114,12 @@ Add a line here when something new comes up; move it when it is done.
 ## Done: the Swift board on Linux (2026-12-28)
 
 - Built without a change in the Ubuntu machine of SwiftVM, then compared with the Kotlin board on the Mac, both starting empty: 597 requests, one difference, and that is the text of `/etc/hosts`, a different file on each machine
+
+## Done: the door in Swift (2026-12-28)
+
+- `board door` does what `live/remote.py` does: password and authenticator code, 30 days signed in, lock-out after wrong tries, files refused, the home page, packing answers
+- Same sign-in record: a password set through one door signs in through the other
+- 102 requests sent to both doors, the same answers but for two stricter refusals; hash functions tried on published answers on macOS and Linux
 
 ## Done: checks on the Swift board and at phone size (2026-12-28)
 
