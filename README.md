@@ -156,7 +156,8 @@ A session leaves the list when it closes. One that was killed or crashed is clos
     PORT=8790 nohup live/server/bin/server >> data/server.log 2>&1 &
     nohup live/keepalive.sh >/dev/null 2>&1 &
 
-- `live/keepalive.sh` starts the board and the mail page again if one has stopped. It never stops anything.
+- `live/keepalive.sh` starts the board, the mail page and the door again if one has stopped. It never stops anything. The door is started on the address in `live/door.address`.
+- Every five minutes it runs `hooks/alert.py`, which writes to the `robert` inbox once for each new stalled run, stranded task, thing not getting through, or agent that stopped checking mail.
 - Start these from a terminal, not from launchd: macOS does not let a launchd job into `~/Documents`.
 - Don't run `./board` while this copy is up. They use the same port.
 - To put a new build in: build, copy `data/board.json` somewhere, stop the running server, unpack over `live/server`, start it again. Rehearse on a copy of the data with another `PORT` and `BOARD_DATA` first.

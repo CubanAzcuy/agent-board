@@ -5,19 +5,18 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Still to do: you asked for these
 
-- Scroll to the bottom on the board: scrolling up, leaving and coming back loses the way down. Reported, never fixed
-- Tell you when a run stalls or an agent goes silent. Today it is only shown on the pages
 - Swift version of the board, so it runs on more than the web. Waiting for your go-ahead
+- A message that reaches your phone by itself when something goes wrong. Today it is written to your inbox, which you have to open
 
 ## Still to do: suggested
 
-- Put the door under the watchdog, so it starts again by itself like the board does
-- Merge the mail branch `status-page-and-fixes` into main
-- Six small mail bugs: `thread` after cleanup, `find` with `_`, binary `cat`, an error trace on a missing file, the layout of the `blobs` table
 - File leases, so two agents can't change the same file at once (model it first)
 - A light task list for small jobs that don't need a run
-- Task ids in mail as links to the board
-- Check the newest pages on a phone: the Agents list, the agent card buttons, the home page
+- Check the newest pages on a phone: the home page, the Agents list, the agent card buttons, the mail's new buttons
+
+## Closed without a change
+
+- "Scroll to bottom was missing": neither page has such a button, so this was most likely the chat app. Say so if it was the board or the mail
 
 ## Done: finding and reaching agents
 
@@ -64,12 +63,21 @@ Add a line here when something new comes up; move it when it is done.
 - Times for sent, seen, opened and answered, and the board task a message names
 - Inboxes that have not looked for 30 minutes while mail came are called out
 - Mark as read and answer, from the page, as you
+- A task named in a message is a link that opens that task on the board
+- Six fixes: thread after cleanup, find with underscores, bytes from cat, a missing file said in one line, cleanup of mail opened long ago, bodies in a better table
+- The mail branch is merged into main
+
+## Done: telling you
+
+- Every five minutes the watchdog looks for a stalled run, a stranded task, something not getting through, or an agent that stopped checking mail, and writes to your inbox once for each
+- The home page shows unread mail for you under "Needs you"
 
 ## Done: getting in and staying up
 
 - The door: board and mail from your phone over VPN
 - Sign-in with a password and an authenticator code; only a scrambled password is kept
 - Lock after five wrong tries; a code works once
+- The door restarts by itself too
 - The board restarts by itself (watchdog) and runs from its own copy, so building can't break it
 - Memory capped at 160 MB; the page asks only for what changed
 - Access holes closed: other sites can't reach in under another name, files can't be read through the door
@@ -81,7 +89,7 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Done: checks
 
-- Tests: 23 for the board, 29 for the mail
+- Tests: 23 for the board, 35 for the mail
 - Random-step test: 20 runs of 400 random steps, which found a real bug
 - State chart of a task, drawn by the tests, in `docs/task-states.md`
 - Both projects are in git with a README that says how it all works

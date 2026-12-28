@@ -1,5 +1,6 @@
 #!/bin/sh
 # Starts the agent board (8790), the post page (8791) and the door (8792, 8793) again if one of them has stopped. It never stops anything.
+# It also runs hooks/alert.py every five minutes, which writes to the owner's inbox when work stalls or an agent goes silent.
 # The door is started only when live/door.address names the address it listens on.
 # Start it from a terminal, not from launchd: macOS does not let a launchd job into ~/Documents without a click at the Mac.
 #   nohup ~/Documents/git/agent-board/live/keepalive.sh >/dev/null 2>&1 &
@@ -21,5 +22,8 @@ while true; do
     [ $((N - ${SAID:-0})) -ge 3600 ] && { echo "$(date '+%F %T') door was down: starting it on $A" >> "$LOG"; SAID=$N; }
     (cd "$B" && nohup /usr/bin/python3 live/remote.py "$A" >> "$HOME/Library/Logs/agent-door.out" 2>&1 &)
   fi
+  # Every five minutes: write to the owner's inbox about what has gone wrong since the last look.
+  T=$(date +%s)
+  if [ $((T - ${ALERTED:-0})) -ge 300 ]; then ALERTED=$T; /usr/bin/python3 "$B/hooks/alert.py" >/dev/null 2>&1; fi
   sleep 20
 done

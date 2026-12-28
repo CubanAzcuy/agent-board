@@ -28,7 +28,7 @@ fun App() = BoardTheme {
     var creating by remember { mutableStateOf(false) }
     var area by remember { mutableStateOf(recall("area")) }
     var sort by remember { mutableStateOf(Sort.entries.find { it.name == recall("sort") } ?: Sort.Next) }
-    var openTask by remember { mutableStateOf<String?>(null) }
+    var openTask by remember { mutableStateOf(boardStart.takeIf { it.startsWith("task=") }?.removePrefix("task=")) }
     var agents by remember { mutableStateOf(boardStart == "agents") }
     val board = client.board
     val runs = board?.runs.orEmpty()
