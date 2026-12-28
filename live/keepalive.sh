@@ -1,5 +1,6 @@
 #!/bin/sh
-# Starts the agent board (8790) and the post page (8791) again if one of them has stopped. It never stops anything.
+# Starts the agent board (8790), the post page (8791) and the door (8792, 8793) again if one of them has stopped. It never stops anything.
+# The door is started only when live/door.address names the address it listens on.
 # Start it from a terminal, not from launchd: macOS does not let a launchd job into ~/Documents without a click at the Mac.
 #   nohup ~/Documents/git/agent-board/live/keepalive.sh >/dev/null 2>&1 &
 B=$HOME/Documents/git/agent-board; P=$HOME/Documents/git/agent-post; LOG=$HOME/Library/Logs/agent-keepalive.log
@@ -12,6 +13,13 @@ while true; do
   if ! up http://127.0.0.1:8791/ && ! pgrep -f "post serve" >/dev/null; then
     echo "$(date '+%F %T') post page was down: starting it" >> "$LOG"
     (cd "$P" && nohup /usr/bin/python3 ./post serve >/dev/null 2>&1 &)
+  fi
+  # The door can only listen while its address exists: off the VPN it is tried again every round, and says so once an hour.
+  if [ -s "$B/live/door.address" ] && ! pgrep -f "live/remote.py" >/dev/null; then
+    A=$(head -1 "$B/live/door.address" | tr -cd '0-9a-fA-F.:')
+    N=$(date +%s)
+    [ $((N - ${SAID:-0})) -ge 3600 ] && { echo "$(date '+%F %T') door was down: starting it on $A" >> "$LOG"; SAID=$N; }
+    (cd "$B" && nohup /usr/bin/python3 live/remote.py "$A" >> "$HOME/Library/Logs/agent-door.out" 2>&1 &)
   fi
   sleep 20
 done
