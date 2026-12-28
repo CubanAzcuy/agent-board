@@ -20,3 +20,4 @@ live/board-swift
 live/res/
 live/engine
 swift/.build/
+tools/

@@ -182,11 +182,12 @@ A session leaves the list when it closes. One that was killed or crashed is clos
 
 `swift/` holds the same server written in Swift, on Foundation alone: same API, same `board.json`, same answers. It is one 1.3 MB program that needs no Java, and used 29 MB of memory where the Kotlin one used 222 MB on the same board.
 
-    cd swift && swift build -c release && cd ..
+    swift/build.sh
     cp swift/.build/release/board live/board-swift
     ./gradlew :server:processResources && rm -rf live/res && cp -R server/build/resources/main live/res
     echo swift > live/engine
 
+- `swift/build.sh` is the way to build it. First, if Rust is installed, it pulls the newest [tla-rs](https://github.com/fabracht/tla-rs) (a TLA+ model checker in Rust, no Java) into `tools/tla-rs`, builds it and runs it on `docs/leases.tla` with `docs/leases.cfg`. Then it builds the board and runs `board check-leases`. Without Rust it says so and skips the first step; `--no-model` skips it on purpose; `TLA_RS_REF=v0.6.1` stays on one version. `tools/` is not in Git: the checker is somebody else's program, fetched fresh each time. **The model step has not run yet on this computer**: Rust is not installed here
 - `live/engine` says which board the watchdog starts: `swift`, or anything else (or no file) for the Kotlin one. To go back: `echo kotlin > live/engine` and stop the Swift board; the watchdog starts the other within a minute
 - If the Swift board does not answer after starting, the watchdog starts the Kotlin one in its place and says so in `~/Library/Logs/agent-keepalive.log`
 - `BOARD_RES` names the folder with `guide.txt` and `web/` (the Kotlin build keeps them inside its jar). `HOST`, `PORT`, `BOARD_DATA` and `BOARD_TOKEN` mean the same as for the Kotlin one
@@ -234,7 +235,7 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
 
     swift/.build/release/board check-leases
 
-Tries every order in which two agents can ask for files, give them back, close, open again and let time pass, on the board's own lease code, and stops at the first order that breaks a promise, printing the steps. It is the idea of a model checker such as TLA+'s, without a second description of the rules and without Java. Run it after any change to the leases.
+Tries every order in which two agents can ask for files, give them back, close, open again and let time pass, on the board's own lease code, and stops at the first order that breaks a promise, printing the steps. It is the idea of a model checker such as TLA+'s, on the code itself. `docs/leases.tla` is the same rules as a TLA+ model, which `swift/build.sh` checks with tla-rs when Rust is installed. Run it after any change to the leases.
 
 **The two servers against each other.** Start both on spare ports, each with its own copy of the same `board.json`, then:
 
