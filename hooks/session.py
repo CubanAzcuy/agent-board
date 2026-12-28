@@ -95,7 +95,7 @@ def read(path, state):
             for b in blocks:
                 if b.get("type") == "tool_use":
                     text = json.dumps(b.get("input"))
-                    if b.get("name") == "Bash" and "--as" in text:
+                    if b.get("name") == "Bash" and "--as" in text and "POST_DB" not in text:      # a try-out in another mailbox is not its name
                         # The name it sends mail under: the one it uses most, never a placeholder from a manual.
                         for name in MAIL_NAME.findall(text):
                             if name not in ("NAME", "ADDRESS", "me", "ME", "robert"):       # robert is the owner's inbox, never an agent's name

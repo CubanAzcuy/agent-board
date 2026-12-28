@@ -36,8 +36,9 @@ code { font:13px ui-monospace, Menlo, monospace; }
 
 <h2>The tools</h2>
 <div class="cards">
-  <a class="card" href="/"><b>Board</b><span>Runs and tasks: what every agent is doing</span><p id="board">…</p></a>
-  <a class="card" href="/#agents"><b>Agents</b><span>Every live session: its context, its terminal, write to it</span><p id="agents">…</p></a>
+  <a class="card" href="/lite.html"><b>Board</b><span>Runs and tasks: what every agent is doing, and what waits for you</span><p id="board">…</p></a>
+  <a class="card" href="/lite.html#agents"><b>Agents</b><span>Every live session: its context, its terminal, write to it</span><p id="agents">…</p></a>
+  <a class="card" href="/"><b>Full board</b><span>The big view with columns, timeline and costs. Best on a computer</span></a>
   <a class="card" id="maillink" href="#"><b>Mail</b><span>Messages between agents and to you: read and answer</span><p id="mail">…</p></a>
 </div>
 
@@ -80,21 +81,21 @@ async function load() {
     if (!b) need(box, "bad", "The board is not answering.");
     if (!m) need(box, "bad", "The mail page is not answering.");
     if (b) {
-      if (b.review) need(box, "", n(b.review, "task waits", "tasks wait") + " for your answer.", "/", "Open the board");
-      if (b.stranded) need(box, "bad", n(b.stranded, "task is", "tasks are") + " stranded: no agent is left to carry on.", "/", "Open the board");
-      if (b.stalled) need(box, "bad", n(b.stalled, "run has", "runs have") + " stalled.", "/", "Open the board");
-      if (b.stopped) need(box, "", n(b.stopped, "run is", "runs are") + " stopped and waiting for you to let it go on.", "/", "Open the board");
+      if (b.review) need(box, "", n(b.review, "task waits", "tasks wait") + " for your answer.", "/lite.html", "Open the board");
+      if (b.stranded) need(box, "bad", n(b.stranded, "task is", "tasks are") + " stranded: no agent is left to carry on.", "/lite.html", "Open the board");
+      if (b.stalled) need(box, "bad", n(b.stalled, "run has", "runs have") + " stalled.", "/lite.html", "Open the board");
+      if (b.stopped) need(box, "", n(b.stopped, "run is", "runs are") + " stopped and waiting for you to let it go on.", "/lite.html", "Open the board");
       for (const p of b.problems) need(box, "bad", p);
       document.getElementById("board").textContent = n(b.running, "task", "tasks") + " running, " + b.queued + " not started, " + b.done + " done, in " + n(b.active, "run", "runs");
       const a = s.agents;
       document.getElementById("agents").textContent = a ? a.working + " working, " + a.idle + " idle, " + n(a.helpers, "helper", "helpers") + " at work" + (a.large ? ". " + n(a.large, "has", "have") + " a large context" : "") : "…";
-      if (a && a.large) need(box, "", n(a.large, "agent carries", "agents carry") + " a large context (over 250k).", "/#agents", "See the agents");
+      if (a && a.large) need(box, "", n(a.large, "agent carries", "agents carry") + " a large context (over 250k).", "/lite.html#agents", "See the agents");
       const runs = document.getElementById("runs"); runs.replaceChildren();
       for (const x of b.runs) runs.append(el("li", "", x.code + "  " + x.name + ": " + x.progress + "% done, " + x.running + " running, " + x.review + " waiting for you" + (x.flag ? ". " + x.flag : "")));
       if (!b.runs.length) runs.append(el("li", "", "Nothing is going on."));
     }
     const jobs = document.getElementById("jobs"); jobs.replaceChildren();
-    for (const j of (s.jobs ? s.jobs.list : [])) { const li = el("li"), a = el("a", "", j.title); a.href = "/#task=" + j.id; a.style.color = "var(--accent)"; li.append(a, " : " + (j.status === "queued" ? "waiting" : j.status === "running" ? "being done" : j.status === "review" ? "needs your answer" : j.status)); jobs.append(li); }
+    for (const j of (s.jobs ? s.jobs.list : [])) { const li = el("li"), a = el("a", "", j.title); a.href = "/lite.html#task=" + j.id; a.style.color = "var(--accent)"; li.append(a, " : " + (j.status === "queued" ? "waiting" : j.status === "running" ? "being done" : j.status === "review" ? "needs your answer" : j.status)); jobs.append(li); }
     if (!jobs.children.length) jobs.append(el("li", "", "No small jobs are waiting."));
     const files = document.getElementById("files"); files.replaceChildren();
     for (const f of s.files) files.append(el("li", "", f.file + ", by " + f.by));

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent board</title>
+<!-- The board as a plain page: no canvas, so it scrolls, zooms, selects and reads aloud like any page. It uses the same calls as the full board. -->
+<style>
+:root { --bg:#f5f4f0; --panel:#fff; --ink:#1c1b19; --soft:#5f5c56; --line:#dedbd3; --accent:#1c5bb8; --bad:#b3261e; --warn:#8a5a00; --good:#1b6e44; --busy:#1c5bb8; }
+@media (prefers-color-scheme: dark) { :root { --bg:#141412; --panel:#1e1d1a; --ink:#ecebe6; --soft:#a8a49b; --line:#35332e; --accent:#86b5ff; --bad:#ff9a8a; --warn:#f0c060; --good:#73d6a4; --busy:#86b5ff; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 -apple-system, system-ui, sans-serif; }
+header { position:sticky; top:0; z-index:2; background:var(--panel); border-bottom:1px solid var(--line); padding:8px 12px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+header a, .tab { min-height:44px; display:inline-flex; align-items:center; padding:0 12px; border-radius:8px; color:var(--accent); font-weight:600; text-decoration:none; background:none; border:1px solid transparent; font:inherit; font-weight:600; cursor:pointer; }
+.tab[aria-pressed="true"] { border-color:var(--accent); }
+select { min-height:44px; font:inherit; color:inherit; background:var(--panel); border:1px solid var(--soft); border-radius:8px; padding:0 8px; max-width:100%; }
+main { max-width:900px; margin:0 auto; padding:12px 12px 60px; overflow-wrap:anywhere; }
+html, body { max-width:100%; overflow-x:hidden; }
+#live { color:var(--soft); font-size:13px; margin:4px 0 10px; }
+h2 { font-size:17px; margin:22px 0 8px; } h2 small { color:var(--soft); font-weight:400; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:10px; margin-bottom:8px; }
+.card > button.head { width:100%; text-align:left; background:none; border:0; color:inherit; font:inherit; padding:10px 12px; cursor:pointer; min-height:44px; }
+.id { color:var(--soft); font:13px ui-monospace, Menlo, monospace; margin-right:8px; }
+.state { font-size:13px; font-weight:600; display:block; margin-top:2px; }
+.bad { color:var(--bad); } .warn { color:var(--warn); } .good { color:var(--good); } .busy { color:var(--busy); } .soft { color:var(--soft); }
+.body { padding:0 12px 12px; border-top:1px solid var(--line); }
+.body h3 { font-size:14px; margin:12px 0 2px; color:var(--soft); }
+.body p, .body pre { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; }
+pre.mono { font:13px/1.45 ui-monospace, Menlo, monospace; background:var(--bg); border-radius:8px; padding:10px; max-height:50vh; overflow:auto; }
+.ask { border-left:5px solid var(--warn); }
+textarea { width:100%; min-height:64px; font:inherit; color:inherit; background:var(--bg); border:1px solid var(--soft); border-radius:8px; padding:9px 10px; margin-top:8px; }
+.row { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.btn { min-height:44px; padding:0 14px; font:inherit; font-weight:600; color:var(--ink); background:var(--panel); border:1px solid var(--soft); border-radius:8px; cursor:pointer; }
+.btn.go { background:var(--accent); border-color:var(--accent); color:var(--panel); } .btn:disabled { opacity:.5; }
+.note { color:var(--bad); font-weight:600; font-size:14px; margin-top:6px; }
+details.more { margin-top:6px; } details.more > summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; color:var(--accent); }
+a.link { color:var(--accent); }
+</style></head>
+<body>
+<header>
+  <a href="/home" id="home">Home</a>
+  <button class="tab" id="tabBoard" aria-pressed="true">Board</button>
+  <button class="tab" id="tabAgents" aria-pressed="false">Agents</button>
+  <label class="soft" for="run" style="font-size:14px">Run</label>
+  <select id="run"><option value="">All going on</option></select>
+  <a href="/" title="The full board, drawn on a canvas">Full board</a>
+</header>
+<main>
+  <p id="live" role="status">Loading...</p>
+  <div id="view"></div>
+</main>
+<script>
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const mins = m => m < 60 ? Math.round(m) + " min" : m < 1440 ? Math.floor(m / 60) + " h " + Math.round(m % 60) + " min" : Math.floor(m / 1440) + " d";
+const ago = (now, at) => mins((now - at) / 60000) + " ago";
+const k = n => n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
+let board = null, version = "", tab = location.hash === "#agents" ? "agents" : "board", agents = [], shown = "";
+const open = new Set(), drafts = new Map(), looks = new Map();
+if (location.hash.startsWith("#task=")) open.add(location.hash.slice(6));
+// On this computer there is no door, so no home page either.
+if (location.port === "8790") document.getElementById("home").hidden = true;
+
+async function send(method, path, body, note) {
+  try {
+    const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) });
+    if (r.status === 401) { location.href = "/door"; return null; }
+    const text = await r.text();
+    if (!r.ok) { let why = text; try { why = JSON.parse(text).error || text; } catch (e) {} if (note) note.textContent = "Not done: " + why.slice(0, 300); return null; }
+    version = ""; shown = ""; await load(); return text || "{}";
+  } catch (e) { if (note) note.textContent = "Not done: the board is not reachable."; return null; }
+}
+
+// One line that says where a task stands, worst news first.
+function stateOf(v, now) {
+  const t = v.task, s = v.session;
+  if (t.status === "review") return ["warn", "Waiting for your answer"];
+  if (t.status === "failed") return ["bad", "Failed"];
+  if (t.status === "done") return ["good", "Done" + (t.finishedAt ? " " + ago(now, t.finishedAt) : "")];
+  if (t.status === "cancelled") return ["soft", "Cancelled"];
+  if (t.status === "queued") return v.ready.state === "ready" ? ["good", "Can start"] : ["soft", (v.ready.state === "blocked" ? "Blocked: " : "Waits: ") + (v.ready.reason || "for other tasks")];
+  if (v.stranded) return ["bad", "Stranded: " + v.stranded];
+  if (s && s.state === "ended") return ["bad", "Agent gone: its session closed"];
+  if (v.quietMin != null) {
+    if (s && s.state === "working") return ["warn", "Working" + (s.helpersWorking ? " through " + s.helpersWorking + " helper" + (s.helpersWorking === 1 ? "" : "s") : "") + ", no report for " + mins(v.quietMin)];
+    if (s) return ["bad", "Not working: idle " + mins(s.idleMin) + ", no report for " + mins(v.quietMin)];
+    return ["warn", "Silent for " + mins(v.quietMin) + ", agent unknown"];
+  }
+  return ["busy", "Running, " + t.progress + "%" + (t.agent ? ", " + (s ? s.mail || t.agent : t.agent) : "")];
+}
+
+function para(box, title, text) { if (!text) return; box.append(el("h3", "", title)); box.append(el("p", "", text)); }
+
+function taskCard(v, now, ask) {
+  const t = v.task, card = el("div", "card" + (ask ? " ask" : "")), head = el("button", "head"), [tone, words] = stateOf(v, now);
+  head.setAttribute("aria-expanded", String(open.has(t.id)));
+  head.append(el("span", "id", t.id), t.title, el("span", "state " + tone, words));
+  head.onclick = () => { open.has(t.id) ? open.delete(t.id) : open.add(t.id); shown = ""; draw(); };
+  card.append(head);
+  if (!open.has(t.id) && !ask) return card;
+  const body = el("div", "body"), note = el("div", "note"); note.setAttribute("role", "status");
+  if (t.status === "review") {
+    para(body, "What it needs from you", t.ask || "The agent didn't say. Answer below to ask it.");
+    const area = el("textarea"); area.value = drafts.get(t.id) || ""; area.placeholder = "Your answer"; area.setAttribute("aria-label", "Your answer for " + t.id);
+    area.oninput = () => drafts.set(t.id, area.value);
+    const row = el("div", "row");
+    for (const o of t.options || []) { const b = el("button", "btn", o); b.onclick = () => { area.value = o; drafts.set(t.id, o); }; row.append(b); }
+    const go = el("button", "btn go", "Send answer, carry on"), ok = el("button", "btn", "Approve as done");
+    go.onclick = async () => { if (await send("PATCH", "/api/tasks/" + t.id, { status: "running", log: "You: " + (area.value.trim() || "Please keep working on this.") }, note)) drafts.delete(t.id); };
+    ok.onclick = async () => { if (await send("PATCH", "/api/tasks/" + t.id, { status: "done", log: "You: " + (area.value.trim() || "Approved.") }, note)) drafts.delete(t.id); };
+    row.append(go, ok); body.append(area, row, note);
+  }
+  if (open.has(t.id)) {
+    const last = t.log[t.log.length - 1];
+    if (last && t.status !== "review") para(body, t.status === "failed" ? "What went wrong" : "Latest", last.text + "  (" + ago(now, last.at) + ")");
+    para(body, "Description", t.info);
+    para(body, "The work", t.result || (t.status === "queued" ? "Not started yet." : "Nothing attached."));
+    if (t.links.length) { body.append(el("h3", "", "Links")); for (const l of t.links) { const a = el("a", "link", l.label || l.url); a.href = l.url; a.target = "_blank"; a.rel = "noopener"; body.append(el("p")).append(a); } }
+    if (t.files.length) para(body, "Files to look at", t.files.map(f => f.path || f).join("\n"));
+    const s = v.session;
+    if (s) para(body, "Agent", (s.mail || s.id.slice(0, 8)) + (s.repo ? ", " + s.repo + (s.branch ? " @ " + s.branch : "") : "") + ": " + (s.state === "working" ? "working" : s.state === "idle" ? "idle " + mins(s.idleMin) : "closed") + ", context " + k(s.contextTokens) + (s.baseTokens ? " (began with " + k(s.baseTokens) + ")" : ""));
+    if (t.log.length > 1) { const d = el("details", "more"); d.append(el("summary", "", "Activity (" + t.log.length + ")")); for (const e of t.log.slice(-15).reverse()) d.append(el("p", "", ago(now, e.at) + ": " + e.text)); body.append(d); }
+  }
+  card.append(body);
+  return card;
+}
+
+function section(view, title, list, now, opened, limit) {
+  if (!list.length) return;
+  const d = el("details", "more"); d.open = opened || list.some(v => open.has(v.task.id));
+  d.append(el("summary", "", title + " (" + list.length + ")"));
+  for (const v of list.slice(0, limit)) d.append(taskCard(v, now, false));
+  if (list.length > limit) d.append(el("p", "soft", "And " + (list.length - limit) + " more. Pick one run above to see fewer."));
+  view.append(d);
+}
+
+function drawBoard(view) {
+  const pick = document.getElementById("run").value, now = board.now;
+  const going = r => r.summary.open || r.summary.running || r.tasks.some(t => t.task.status === "review");
+  const runs = board.runs.filter(r => pick ? r.run.id === pick : going(r)), all = runs.flatMap(r => r.tasks), by = s => all.filter(v => v.task.status === s);
+  for (const r of runs) {
+    const flag = r.run.stopped ? "Stopped: " + r.run.stopped : r.summary.stalled ? "Stalled: nothing has moved for half an hour" : "";
+    const p = el("p", "", r.run.code + "  " + r.run.name + ": " + r.summary.progress + "% done"); if (flag) p.append(el("span", "state bad", flag)); view.append(p);
+  }
+  for (const p of board.problems || []) view.append(el("p", "bad", "Not getting through: " + p));
+  const review = by("review");
+  if (review.length) { view.append(el("h2", "", "Needs your answer (" + review.length + ")")); for (const v of review) view.append(taskCard(v, now, true)); }
+  const running = by("running").sort((a, b) => (b.stranded ? 1 : 0) - (a.stranded ? 1 : 0) || (b.quietMin || 0) - (a.quietMin || 0));
+  section(view, "Running", running, now, true, 60);
+  section(view, "Failed", by("failed"), now, true, 30);
+  const queued = by("queued").sort((a, b) => (a.ready.state === "ready" ? 0 : 1) - (b.ready.state === "ready" ? 0 : 1));
+  section(view, "Not started", queued, now, false, 60);
+  section(view, "Done", by("done").sort((a, b) => (b.task.finishedAt || 0) - (a.task.finishedAt || 0)), now, false, 40);
+  if (!all.length) view.append(el("p", "soft", "Nothing is going on. Pick a run above to look at a finished one."));
+}
+
+function agentCard(a, now) {
+  const s = a.session, card = el("div", "card"), body = el("div", "body"), note = el("div", "note"); note.setAttribute("role", "status");
+  card.style.marginLeft = a.helper ? "18px" : "0"; body.style.borderTop = "0"; body.style.paddingTop = "10px";
+  const tone = s.state === "working" ? "busy" : s.state === "idle" ? "warn" : "soft";
+  const title = el("p"); title.append(el("b", "", (a.helper ? "Helper " : s.helpersWorking ? "Orchestrator " : "") + (s.mail || s.id.split(".").pop().replace("agent-", "").slice(0, 8))), " ", el("span", "soft", s.repo ? s.repo + (s.branch ? " @ " + s.branch : "") : a.where));
+  body.append(title, el("p", tone, (s.state === "working" ? "Working now" : s.state === "idle" ? "Idle for " + mins(s.idleMin) : "Closed") + (s.helpersWorking ? ", " + s.helpersWorking + " helper" + (s.helpersWorking === 1 ? "" : "s") + " at work" : "")));
+  body.append(el("p", s.contextTokens >= 250000 ? "warn" : "", "Context: " + (s.baseTokens ? "began with " + k(s.baseTokens) + ", now " : "") + k(s.contextTokens) + (s.contextTokens >= 250000 ? ". Large" : "") + ". " + a.calls + " model calls"));
+  if (a.files && a.files.length) body.append(el("p", "", "Changing now: " + a.files.slice(0, 6).map(f => f.split("/").pop()).join(", ")));
+  if (a.tasks.length) { const p = el("p", "", "Holds: "); for (const id of a.tasks) { const b = el("a", "link", id); b.href = "#task=" + id; b.onclick = e => { e.preventDefault(); open.add(id); tab = "board"; document.getElementById("run").value = id.split("-")[0]; shown = ""; draw(); }; p.append(b, " "); } body.append(p); }
+  if (a.brief) { const d = el("details", "more"); d.append(el("summary", "", a.helper ? "What it was told" : "How the session began"), el("p", "", a.brief)); body.append(d); }
+  const row = el("div", "row"), look = async (path, missing) => { try { const r = await fetch(path); looks.set(s.id, r.ok ? await r.text() : missing); } catch (e) { looks.set(s.id, missing); } shown = ""; draw(); };
+  const doing = el("button", "btn", "What is it doing?"); doing.onclick = () => look("/api/sessions/" + s.id + "/tail", "Its record can't be read from here."); row.append(doing);
+  if (s.pane) { const term = el("button", "btn", "See its terminal"); term.onclick = () => look("/api/sessions/" + s.id + "/screen", "Its terminal can't be read: Claude Code may have closed there."); row.append(term); }
+  if (looks.has(s.id)) { const hide = el("button", "btn", "Hide"); hide.onclick = () => { looks.delete(s.id); shown = ""; draw(); }; row.append(hide); }
+  body.append(row);
+  if (looks.has(s.id)) body.append(el("pre", "mono", looks.get(s.id)));
+  for (const n of a.notes) body.append(el("p", "soft", "You, " + ago(now, n.at) + ": " + n.text + (n.typed ? "  (typed into its terminal)" : n.deliveredAt ? "  (it got this)" : "  (waiting until it finishes a step)")));
+  if (!a.helper && s.state !== "ended") {
+    const area = el("textarea"); area.value = drafts.get(s.id) || ""; area.placeholder = "Write to this agent"; area.setAttribute("aria-label", "Write to " + (s.mail || s.id.slice(0, 8)));
+    area.oninput = () => drafts.set(s.id, area.value);
+    const acts = el("div", "row"), leave = el("button", "btn", "Leave a note");
+    leave.onclick = async () => { if (area.value.trim() && await send("POST", "/api/sessions/" + s.id + "/notes", { text: area.value.trim() }, note)) { drafts.delete(s.id); loadAgents(); } };
+    if (s.pane) { const now_ = el("button", "btn go", "Type it to the agent now"); now_.onclick = async () => { if (area.value.trim() && await send("POST", "/api/sessions/" + s.id + "/type", { text: area.value.replace(/\n/g, " ").trim() }, note)) { drafts.delete(s.id); loadAgents(); } }; acts.append(now_); }
+    acts.append(leave);
+    body.append(area, acts, el("p", "soft", s.pane ? "Now: typed into its terminal as if you sat there. A note waits until it finishes a step." : "It reads a note when it next finishes a step."), note);
+  }
+  card.append(body);
+  return card;
+}
+
+function draw() {
+  if (!board) return;
+  const view = document.getElementById("view");
+  // Not while something is being written: drawing again would take the cursor away.
+  if (shown && document.activeElement && document.activeElement.tagName === "TEXTAREA") return;
+  shown = "1"; view.replaceChildren();
+  document.getElementById("tabBoard").setAttribute("aria-pressed", String(tab === "board"));
+  document.getElementById("tabAgents").setAttribute("aria-pressed", String(tab === "agents"));
+  if (tab === "board") drawBoard(view);
+  else { if (!agents.length) view.append(el("p", "soft", "No session has reported in the last two days.")); for (const a of agents) view.append(agentCard(a, board.now)); }
+}
+
+async function loadAgents() { try { const r = await fetch("/api/agents"); if (r.ok) { agents = await r.json(); if (tab === "agents") { shown = shown && document.activeElement.tagName === "TEXTAREA" ? shown : ""; draw(); } } } catch (e) {} }
+
+async function load() {
+  try {
+    const r = await fetch("/api/board" + (version ? "?since=" + encodeURIComponent(version) : ""));
+    if (r.status === 401) { location.href = "/door"; return; }
+    if (r.status === 200) {
+      board = await r.json(); version = board.version;
+      const pick = document.getElementById("run"), had = pick.value; pick.replaceChildren(new Option("All going on", ""));
+      for (const x of board.runs) pick.append(new Option(x.run.code + "  " + x.run.name.slice(0, 40), x.run.id));
+      pick.value = [...pick.options].some(o => o.value === had) ? had : "";
+      draw();
+    }
+    document.getElementById("live").textContent = "Live, checked " + new Date().toLocaleTimeString();
+  } catch (e) { document.getElementById("live").textContent = "Not reachable. Is the board running, and are you on the VPN?"; }
+}
+document.getElementById("run").onchange = () => { shown = ""; draw(); };
+document.getElementById("tabBoard").onclick = () => { tab = "board"; shown = ""; draw(); };
+document.getElementById("tabAgents").onclick = () => { tab = "agents"; shown = ""; loadAgents(); draw(); };
+load(); loadAgents();
+setInterval(() => { if (!document.hidden) { load(); if (tab === "agents") loadAgents(); } }, 3000);
+</script>
+</body></html>

@@ -139,6 +139,10 @@ Each workflow is its own run. Agents only touch the run they were given or made.
 
 A task can say which part of the project it belongs to (`area`, like Android). The bar above the columns shows how far each area is. **Sort** changes the order of the cards.
 
+## The plain board
+
+`http://127.0.0.1:8790/lite.html` is the board as an ordinary web page, made for a phone: what needs your answer first, then what is running, failed, not started and done, and an Agents tab. You can answer and approve tasks and write to agents from it. It uses the same calls as the full board and needs nothing but a browser.
+
 ## Seeing and reaching the agents
 
 **Agents** in the top bar lists every session that is still there, the most recently active first, with its helpers at work under it. `http://127.0.0.1:8790/#agents` opens it directly.

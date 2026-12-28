@@ -5,7 +5,7 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Still to do: you asked for these
 
-- Swift version of the board, so it runs on more than the web. Waiting for your go-ahead
+- Swift version of the board: the page half is done (the plain board below needs no Kotlin). The server half, rewriting the board's rules in Swift, is not started
 - A message that reaches your phone by itself when something goes wrong. Today it is written to your inbox, which you have to open
 
 ## Still to do: suggested
@@ -88,6 +88,13 @@ Add a line here when something new comes up; move it when it is done.
 - The board restarts by itself (watchdog) and runs from its own copy, so building can't break it
 - Memory capped at 160 MB; the page asks only for what changed
 - Access holes closed: other sites can't reach in under another name, files can't be read through the door
+
+## Done: a board for the phone
+
+- A plain web page for the board (`/lite.html`): what needs your answer first, then running, failed, not started, done
+- Answer or approve a task from it, open any task, pick a run
+- Agents tab: context, what it is doing, its terminal, write to it or type to it now
+- It scrolls, zooms and selects like any page, which the canvas board does not
 
 ## Done: home page
 
