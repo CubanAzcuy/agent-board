@@ -163,6 +163,9 @@ class StrandedTest {
         store.putSession("idle.h", Session("x", parent = "idle", named = listOf("r1-helped"), activeAt = now, ended = true))
         store.putSession("dead", Session("x", activeAt = now, ended = true))
         store.putSession("dead.h", Session("x", parent = "dead", named = listOf("r1-orphan"), activeAt = now, ended = true))
+        // A helper reported on the task itself and then finished: its orchestrator, which is still there, has the task now.
+        store.putSession("idle.h2", Session("x", parent = "idle", tasks = mapOf("r1-held" to 9), activeAt = now, ended = true))
+        assertEquals("idle", view().tasks.first { it.task.key == "held" }.session?.id)
         assertEquals(0, view().summary.stranded) // nothing has been silent for half an hour yet
         now += 31 * 60_000L
         val why = view().tasks.associate { it.task.key to it.stranded }

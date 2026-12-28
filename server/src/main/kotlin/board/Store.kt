@@ -87,7 +87,11 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
         val runs = s.runs.sortedByDescending { it.createdAt }.map { r ->
             val v = viewRun(r, s.tasks.filter { it.runId == r.id }, byId, now)
             val tasks = v.tasks.map { t ->
-                val mine = owner[t.task.id]
+                // When the helper that reported on a task has finished, the session that started it is the one that has the task now.
+                val mine = owner[t.task.id]?.let { id ->
+                    val se = s.sessions.find { it.id == id }
+                    if (se != null && se.ended && se.parent.isNotEmpty() && s.sessions.any { it.id == se.parent && !it.ended }) se.parent else id
+                }
                 val checked = t.task.reviews.takeIf { it.isNotEmpty() }?.let { owner["${r.id}-$it"] }
                 val seen = if (mine == null) t else t.copy(session = views[mine], ownReview = mine == checked)
                 seen.copy(stranded = stranded(seen, s, views))
