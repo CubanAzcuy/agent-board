@@ -158,7 +158,13 @@ A task can say which part of the project it belongs to (`area`, like Android). T
 
 The board answers on this computer only. Two ways to reach it from elsewhere:
 
-- **On your own network or VPN**: `live/remote.py ADDRESS` listens on `ADDRESS:8792` (board) and `ADDRESS:8793` (mail page) and asks for the token in `live/remote.token`. Open `http://ADDRESS:8792/?token=TOKEN` once; a cookie then keeps you in for 30 days. It is plain HTTP, so never put it on the internet. Files on the computer can't be read through it. Whoever has the token can write to your agents and type into their terminals, so treat it like a password.
+- **On your own network or VPN**: `live/remote.py ADDRESS` listens on `ADDRESS:8792` (board) and `ADDRESS:8793` (mail page). Signing in takes a password and a six-digit code from an authenticator app.
+  - **First time**: open `http://ADDRESS:8792/door?token=TOKEN` (the token is in `live/remote.token`). Choose a password, add the key it shows to your authenticator, type one code. After that the token opens nothing
+  - **After that**: `http://ADDRESS:8792/` asks for the password and a code, and keeps that device signed in for 30 days. `/door/out` signs it out
+  - **What is kept** in `live/remote.auth.json`, readable by you only: a salted PBKDF2 hash of the password (never the password), the authenticator key, and a hash of each sign-in
+  - Five wrong tries lock signing in for 5 minutes, then longer. A code works once
+  - **Lost the password or the phone**: on this computer run `live/remote.py reset`, start the door again, and use the new setup link
+  - It is plain HTTP: what you type is protected by the VPN, not by the door. Never put it on the internet. Files on the computer can't be read through it
 - **On the internet**: set `HOST=0.0.0.0` and a long random `BOARD_TOKEN`, put HTTPS in front, and visit `https://your-site/#token=YOUR_TOKEN`.
 
 ## Code

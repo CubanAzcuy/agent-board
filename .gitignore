@@ -11,3 +11,5 @@ live/server.new/
 live/remote.token
 live/*.tgz
 __pycache__/
+live/remote.auth.json
+live/remote.auth.json.tmp

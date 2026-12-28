@@ -1,39 +1,57 @@
 #!/usr/bin/env python3
 """A door to the agent board and the mail page for another device on the home network (or its VPN).
 
-The board (8790) and the mail page (8791) keep answering this machine only. This program listens on the home-network
-address, lets in whoever has the token, and passes the request on. Agents are not affected: they keep using 127.0.0.1.
+The board (8790) and the mail page (8791) keep answering this machine only. This program listens on one address of
+this computer, lets in whoever signs in, and passes the request on. Agents are not affected: they keep using 127.0.0.1.
 
     remote.py ADDRESS            board on ADDRESS:8792, mail on ADDRESS:8793
+    remote.py reset              forget the password and the authenticator, so the setup link works again
 
-Board:  http://ADDRESS:8792/#token=TOKEN      the page sends the token with every request, as the board's own token mode does
-Mail:   http://ADDRESS:8793/?token=TOKEN      once; after that a cookie carries it
+Signing in takes a password and a six-digit code from an authenticator app (Google Authenticator, 1Password, any TOTP app).
 
-It is plain HTTP: for a home network or a VPN, never for the internet. Reading files from the Mac's disk is refused here,
-as it is when the board runs with a token of its own. The token is in remote.token beside this file; delete it for a new one.
-Python standard library only.
+First time:  open  http://ADDRESS:8792/door?token=TOKEN  (the token is in remote.token beside this file).
+             Choose a password, add the key it shows to your authenticator, type one code. From then on the token is worth nothing.
+After that:  http://ADDRESS:8792/ asks for the password and a code, then keeps you signed in on that device for 30 days.
+
+What is kept, in remote.auth.json (readable by you only): the password as a salted PBKDF2 hash, never the password;
+the authenticator key; and a hash of each sign-in, never the cookie itself.
+
+It is plain HTTP, so what you type is protected only by the network it crosses: a VPN is, the internet is not.
+Never open it to the internet. Reading files from the Mac's disk is refused here. Python standard library only.
 """
+import base64
+import hashlib
 import hmac
+import html
 import http.client
+import json
 import os
 import re
 import secrets
+import struct
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+AUTH = os.environ.get("DOOR_AUTH") or os.path.join(HERE, "remote.auth.json")
+TOKEN = os.environ.get("DOOR_TOKEN_FILE") or os.path.join(HERE, "remote.token")
 PASSED_ON = ("Content-Type", "Accept", "Accept-Encoding")
 PASSED_BACK = ("Content-Type", "Content-Encoding", "Cache-Control", "X-Content-Type-Options", "ETag", "Last-Modified", "Vary")
+ROUNDS = 600_000
+STAY = 30 * 86400
+lock = threading.Lock()
+pending = {}                    # setup in progress: the authenticator key shown, until it is confirmed with a code
+fails = {"count": 0, "until": 0.0}
 
 
 def token():
-    path = os.path.join(HERE, "remote.token")
-    if not os.path.exists(path):
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+    if not os.path.exists(TOKEN):
+        with os.fdopen(os.open(TOKEN, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
             f.write("".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(16)))      # short enough to stay on one line of a link
-    with open(path) as f:
+    with open(TOKEN) as f:
         return f.read().strip()
 
 
@@ -41,68 +59,223 @@ def same(a, b):
     return hmac.compare_digest(a.encode(), b.encode())
 
 
-def door(address, port, inner, kind, secret):
-    """kind "bearer": /api needs Authorization: Bearer TOKEN, the page itself is open (it holds nothing).
-    kind "cookie": everything needs the cookie, which /?token=TOKEN gives."""
+def load():
+    try:
+        with open(AUTH) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def save(auth):
+    tmp = AUTH + ".tmp"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump(auth, f)
+    os.replace(tmp, AUTH)
+
+
+def hashed(password, salt, rounds=ROUNDS):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), rounds).hex()
+
+
+def code_at(key, step):
+    """The six digits an authenticator shows for a 30-second step (RFC 6238)."""
+    digest = hmac.new(base64.b32decode(key), struct.pack(">Q", step), hashlib.sha1).digest()
+    at = digest[-1] & 15
+    return "%06d" % ((struct.unpack(">I", digest[at:at + 4])[0] & 0x7FFFFFFF) % 1_000_000)
+
+
+def step_of(key, code, after=0):
+    """The step `code` belongs to, a step early or late allowed, or None. A step at or before `after` was used already."""
+    now = int(time.time()) // 30
+    for step in (now, now - 1, now + 1):
+        if step > after and same(code_at(key, step), code):
+            return step
+    return None
+
+
+def locked():
+    return max(0, int(fails["until"] - time.time()))
+
+
+def failed():
+    # Five wrong tries, then a wait that doubles: guessing a password or a code this way takes longer than anyone has.
+    fails["count"] += 1
+    if fails["count"] >= 5:
+        fails["until"] = time.time() + min(3600, 300 * 2 ** (fails["count"] - 5))
+
+
+def sign_in(auth):
+    """A new sign-in: the cookie's value, of which only a hash is kept."""
+    value = secrets.token_urlsafe(32)
+    now = time.time()
+    auth["sessions"] = {k: v for k, v in auth.get("sessions", {}).items() if v > now}
+    auth["sessions"][hashlib.sha256(value.encode()).hexdigest()] = now + STAY
+    save(auth)
+    return value
+
+
+PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent board: sign in</title><style>
+body{margin:0;background:#101a2b;color:#e8edf5;font:16px/1.5 -apple-system,system-ui,sans-serif}
+main{max-width:420px;margin:0 auto;padding:32px 20px}h1{font-size:22px;margin:0 0 4px}p{color:#a9b4c6;margin:8px 0}
+label{display:block;margin:16px 0 4px;font-weight:600}input{width:100%%;box-sizing:border-box;font:inherit;padding:12px;border-radius:8px;border:1px solid #3a4a66;background:#0b1320;color:inherit}
+button{margin-top:22px;width:100%%;font:inherit;font-weight:600;padding:13px;border:0;border-radius:8px;background:#6db3ff;color:#06203d}
+.bad{color:#ff9a8a;font-weight:600}.key{font:600 18px ui-monospace,Menlo,monospace;letter-spacing:1px;background:#0b1320;border:1px solid #3a4a66;border-radius:8px;padding:12px;word-break:break-all}
+a{color:#8cc4ff}</style></head><body><main>%s</main></body></html>"""
+
+LOGIN = """<h1>Agent board</h1><p>Sign in to see your agents.</p>%s
+<form method="post" action="/door/login"><label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required autofocus>
+<label for="c">Code from your authenticator</label><input id="c" name="code" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" required>
+<button>Sign in</button></form>"""
+
+SETUP = """<h1>Set up signing in</h1><p>Once. After this the setup link stops working, and signing in takes your password and a code.</p>%s
+<form method="post" action="/door/setup"><input type="hidden" name="token" value="%s">
+<label for="p">Choose a password</label><input id="p" name="password" type="password" autocomplete="new-password" minlength="10" required>
+<p>At least 10 characters. Only a scrambled form of it is kept.</p>
+<label for="q">The same password again</label><input id="q" name="again" type="password" autocomplete="new-password" minlength="10" required>
+<label>Add this key to your authenticator app</label><div class="key">%s</div>
+<p><a href="%s">Open it in an authenticator on this device</a>, or type the key in by hand (time based, 6 digits).</p>
+<label for="c">Then type the code the app shows</label><input id="c" name="code" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" required>
+<button>Save and sign in</button></form>"""
+
+
+def door(address, port, inner, kind):
+    """kind "board" passes everything on once signed in. kind "mail" only reads."""
     here = "%s:%d" % (address, port)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def log_message(self, fmt, *a):
-            # Who asked for what and what was answered; a token in the address is left out.
+            # Who asked for what and what was answered. Never a body, and a token in the address is left out.
             with open(os.path.expanduser("~/Library/Logs/agent-door.log"), "a") as f:
                 f.write("%s %s :%d %s\n" % (self.log_date_time_string(), self.client_address[0], port, re.sub(r"token=[^ &]+", "token=…", fmt % a)))
 
-        def say(self, code, text, headers=()):
+        def say(self, code, text, headers=(), kind="text/plain"):
             data = text.encode()
             self.send_response(code)
             for k, v in headers:
                 self.send_header(k, v)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Type", kind + "; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(data)
+            if self.command != "HEAD":
+                self.wfile.write(data)
             return True         # answered: the caller must stop here
 
-        def allowed(self, url):
-            """None when the request may pass, else what was answered."""
-            if kind == "bearer":
-                # The page's own files: plain names only, and nothing under /api however it is spelled. Everything else needs the token.
-                if url.path == "/" and "token=" in url.query:
-                    pass        # below: it gives the cookie
-                elif self.command in ("GET", "HEAD") and re.fullmatch(r"/|(/[A-Za-z0-9._-]+)+", url.path) and url.path.split("/")[1].lower() != "api":
+        def page(self, body, code=200, headers=()):
+            return self.say(code, PAGE % body, headers, "text/html")
+
+        def go(self, where, cookie=None):
+            headers = [("Location", where)]
+            if cookie is not None:
+                headers.append(("Set-Cookie", "door=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=%d" % (cookie, STAY if cookie else 0)))
+            return self.say(303, "", headers)
+
+        def cookie(self):
+            return dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p).get("door", "")
+
+        def form(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 10_000:
+                return {}
+            return {k: v[0] for k, v in parse_qs(self.rfile.read(length).decode(errors="replace")).items()}
+
+        def setup_page(self, given, problem=""):
+            key = pending.setdefault("key", base64.b32encode(secrets.token_bytes(20)).decode())
+            link = "otpauth://totp/%s?secret=%s&issuer=%s" % (quote("Agent board"), key, quote("Agent board"))
+            shown = " ".join(key[i:i + 4] for i in range(0, len(key), 4))
+            return self.page(SETUP % ('<p class="bad">%s</p>' % html.escape(problem) if problem else "", html.escape(given), shown, html.escape(link)), 400 if problem else 200)
+
+        def signing(self, url):
+            """The pages of the door itself. True when the request was one of them and is answered."""
+            if not url.path.startswith("/door"):
+                return False
+            with lock:
+                auth = load()
+                if url.path == "/door/out":
+                    if auth:
+                        auth.get("sessions", {}).pop(hashlib.sha256(self.cookie().encode()).hexdigest(), None)
+                        save(auth)
+                    return self.go("/door", "")
+                if self.command == "GET" and url.path == "/door":
+                    if auth:
+                        return self.page(LOGIN % "")
+                    given = parse_qs(url.query).get("token", [""])[0]
+                    if same(given, token()):
+                        return self.setup_page(given)
+                    return self.page("<h1>Agent board</h1><p>Signing in is not set up yet. Open the setup link, which ends in <b>/door?token=…</b></p>", 401)
+                if self.command != "POST":
+                    return self.say(405, "not here")
+                wait = locked()
+                if wait:
+                    self.form()
+                    return self.page('<h1>Agent board</h1><p class="bad">Too many wrong tries. Try again in %d min.</p>' % (wait // 60 + 1), 429)
+                sent = self.form()
+                code = re.sub(r"\D", "", sent.get("code", ""))
+                if url.path == "/door/setup":
+                    given = sent.get("token", "")
+                    if auth or not same(given, token()):
+                        failed()
+                        return self.page('<h1>Agent board</h1><p class="bad">This setup link is not valid any more.</p>', 403)
+                    password = sent.get("password", "")
+                    if len(password) < 10:
+                        return self.setup_page(given, "The password needs at least 10 characters.")
+                    if password != sent.get("again", ""):
+                        return self.setup_page(given, "The two passwords are not the same.")
+                    step = step_of(pending.get("key", ""), code) if pending.get("key") else None
+                    if step is None:
+                        return self.setup_page(given, "That code does not fit the key. Add the key to the app, then type the code it shows now.")
+                    salt = secrets.token_hex(16)
+                    auth = {"salt": salt, "hash": hashed(password, salt), "rounds": ROUNDS, "totp": pending.pop("key"), "last_step": step, "sessions": {}}
+                    fails["count"] = 0
+                    return self.go("/", sign_in(auth))
+                if url.path == "/door/login" and auth:
+                    # Both are always checked, so a wrong password and a wrong code take the same time and say the same thing.
+                    right = same(hashed(sent.get("password", ""), auth["salt"], auth["rounds"]), auth["hash"])
+                    step = step_of(auth["totp"], code, auth.get("last_step", 0))
+                    if not right or step is None:
+                        failed()
+                        return self.page(LOGIN % '<p class="bad">The password or the code is not right. A code works once.</p>', 401)
+                    auth["last_step"] = step
+                    fails["count"] = 0
+                    return self.go("/", sign_in(auth))
+                return self.say(404, "not here")
+
+        def signed_in(self, url):
+            """None when the request may pass, else it was answered."""
+            auth = load()
+            if auth:
+                until = auth.get("sessions", {}).get(hashlib.sha256(self.cookie().encode()).hexdigest(), 0)
+                if self.cookie() and until > time.time():
                     return None
-                sent = self.headers.get("Authorization", "")
-                if sent.startswith("Bearer ") and same(sent[7:], secret):
-                    return None
-            # The cookie does for both doors: a link loses the part after # in some apps, and then the page has no token to send.
-            cookies = dict(p.strip().split("=", 1) for p in self.headers.get("Cookie", "").split(";") if "=" in p)
-            if same(cookies.get("door", ""), secret):
+                # A page is sent to the sign-in. A call from the page is told plainly, so the board can say so.
+                if self.command == "GET" and not url.path.startswith("/api"):
+                    return self.go("/door")
+                return self.say(401, '{"error":"Signed out. Open the board again to sign in"}', kind="application/json")
+            # Until signing in is set up, the token alone lets in, as before.
+            secret = token()
+            sent = self.headers.get("Authorization", "")
+            if (sent.startswith("Bearer ") and same(sent[7:], secret)) or same(self.cookie(), secret):
                 return None
-            if kind == "bearer" and url.path != "/":
-                return self.say(401, '{"error":"Missing or wrong token. Open the board once with /?token=TOKEN"}')
-            given = parse_qs(url.query).get("token", [""])[0]
-            if url.path == "/" and same(given, secret):
-                self.send_response(303)
-                self.send_header("Location", "/")
-                self.send_header("Set-Cookie", "door=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000" % secret)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return True
-            return self.say(401, "Open this page once with ?token=TOKEN")
+            if url.path == "/" and same(parse_qs(url.query).get("token", [""])[0], secret):
+                return self.go("/", secret)
+            return self.say(401, '{"error":"Open the setup link first: /door?token=TOKEN"}', kind="application/json")
 
         def handle_one(self):
             # Only by the address it was started for: a page elsewhere must not be able to reach in under another name.
             if self.headers.get("Host", "") != here:
                 return self.say(403, "use http://" + here)
             url = urlparse(self.path)
-            if self.allowed(url) is not None:
+            if self.signing(url):
+                return
+            if self.signed_in(url) is not None:
                 return
             if "/files/" in url.path.lower() or "%" in url.path.split("?")[0]:
                 return self.say(403, '{"error":"Files can only be read on the computer the board runs on"}')
-            if kind == "cookie" and self.command != "GET":
+            if kind == "mail" and self.command != "GET":
                 return self.say(405, "the mail page only reads")
             length = int(self.headers.get("Content-Length") or 0)
             if length > 12_000_000:
@@ -116,7 +289,7 @@ def door(address, port, inner, kind, secret):
                 r = c.getresponse()
                 data = r.read()
             except OSError:
-                return self.say(502, "the board is not answering" if kind == "bearer" else "the mail page is not answering")
+                return self.say(502, "the board is not answering" if kind == "board" else "the mail page is not answering")
             finally:
                 c.close()
             self.send_response(r.status)
@@ -134,13 +307,21 @@ def door(address, port, inner, kind, secret):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) == 2 and sys.argv[1] == "reset":
+        for path in (AUTH, TOKEN):
+            if os.path.exists(path):
+                os.remove(path)
+        print("Forgotten. The new setup link ends in /door?token=%s (start the door again first)" % token())
+        return
+    if len(sys.argv) not in (2, 4):
         sys.exit(__doc__)
-    address, secret = sys.argv[1], token()
-    doors = [door(address, 8792, 8790, "bearer", secret), door(address, 8793, 8791, "cookie", secret)]
+    address = sys.argv[1]
+    ports = [int(p) for p in sys.argv[2:4]] or [8792, 8793]
+    doors = [door(address, ports[0], 8790, "board"), door(address, ports[1], 8791, "mail")]
     for d in doors[1:]:
         threading.Thread(target=d.serve_forever, daemon=True).start()
-    print("board http://%s:8792/#token=…   mail http://%s:8793/?token=…   (token in remote.token)" % (address, address), flush=True)
+    print("board http://%s:%d/   mail http://%s:%d/   %s" % (address, ports[0], address, ports[1],
+          "sign in with password and code" if load() else "set up at /door?token=… (token in remote.token)"), flush=True)
     try:
         doors[0].serve_forever()
     except KeyboardInterrupt:
