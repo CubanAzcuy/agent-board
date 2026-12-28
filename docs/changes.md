@@ -11,7 +11,7 @@ Add a line here when something new comes up; move it when it is done.
 
 - Build the Swift board on Linux or Windows once: it is written to allow it, and nobody has tried
 - Run `docs/leases.tla` through TLC: the model is written, the checker is not installed
-- Check the newest pages on a phone: the home page, the Agents list, the agent card buttons, the mail's new buttons
+- Look at the full (canvas) board's Agents window on a real screen: a headless browser cannot draw that page, so it is the one thing nobody has seen
 
 ## Closed without a change
 
@@ -110,6 +110,11 @@ Add a line here when something new comes up; move it when it is done.
 - It runs the live board since 2026-12-28. `live/engine` picks the server; the watchdog falls back to the Kotlin one if the Swift one does not answer (tried: Kotlin took over in 53 s, Swift was back in 27 s)
 - The door now compresses what the inner server did not, so the phone gets the board in 223 KB instead of 992 KB
 - An agent's tasks in `/api/agents` come in a fixed order (they came in the order of the file)
+
+## Done: checks on the Swift board and at phone size (2026-12-28)
+
+- Typing to an agent, reading its terminal, showing its pane and following a helper in a new tab: all tried through the live Swift board on a throwaway pane. After the pane closed the board refused to type (409) and dropped the session from the list
+- Home page, mail page, plain board and Agents list drawn in a browser set to a phone's screen (390 wide): nothing is wider than the screen, the live numbers load, "What is it doing?" opens. Not yet touched on a real phone by anyone but you
 
 ## Done: checks
 
