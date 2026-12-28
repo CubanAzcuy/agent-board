@@ -281,13 +281,16 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
     private fun viewSession(se: Session, now: Long, open: Set<String>): SessionView {
         // The session's own record on this computer shows work between two reports.
         val file = record(se)
-        val active = maxOf(se.activeAt, file?.lastModified() ?: 0)
+        // An orchestrator's own record stands still while its helpers work. Theirs lie in a folder beside it.
+        val helpers = file?.let { File(it.path.removeSuffix(".jsonl"), "subagents").listFiles { f -> f.name.endsWith(".jsonl") } }?.map { it.lastModified() }.orEmpty()
+        val active = maxOf(se.activeAt, file?.lastModified() ?: 0, helpers.maxOrNull() ?: 0)
         val idle = ((now - active) / 60_000).toInt().coerceAtLeast(0)
         val costs = se.uses.map(::costOf)
         return SessionView(
             se.id, if (se.ended) SessionState.Ended else if (idle < QUIET_AFTER_MIN) SessionState.Working else SessionState.Idle, idle, se.contextTokens, se.baseTokens,
             se.uses.sumOf { it.inputTokens + it.cacheReadTokens + it.cacheWriteTokens + it.cacheWrite1hTokens }, se.uses.sumOf { it.outputTokens },
             costs.filterNotNull().takeIf { it.isNotEmpty() }?.sum(), null in costs, se.tasks.keys.count { it in open },
+            helpers.count { now - it < QUIET_AFTER_MIN * 60_000L },
         )
     }
 

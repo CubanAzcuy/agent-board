@@ -173,7 +173,7 @@ fun state(v: TaskView): Pair<String, Color> {
             v.stranded.isNotEmpty() -> "Stranded: nobody can carry on" to c.bad
             v.session?.state == SessionState.Ended -> "Agent gone" to c.bad
             // Its session is busy, so it is alive and only forgot to report.
-            v.session?.state == SessionState.Working -> (if (v.quietMin!! >= CHECK_AFTER_MIN) "Checked: working, no report for ${minutes(v.quietMin!!.toDouble())}" else "No report for ${minutes(v.quietMin!!.toDouble())}") to c.warn
+            v.session?.state == SessionState.Working -> (if (v.quietMin!! >= CHECK_AFTER_MIN) "Checked: working${v.session!!.helpersWorking.let { if (it > 0) " through $it helper${if (it == 1) "" else "s"}" else "" }}, no report for ${minutes(v.quietMin!!.toDouble())}" else "No report for ${minutes(v.quietMin!!.toDouble())}") to c.warn
             // After half an hour of silence the agent itself was looked at, and it is not doing anything.
             v.quietMin!! >= CHECK_AFTER_MIN && v.session != null && v.session!!.idleMin >= CHECK_AFTER_MIN -> "Checked: not working for ${minutes(v.session!!.idleMin.toDouble())}" to c.bad
             v.quietMin!! >= CHECK_AFTER_MIN && v.session == null -> "Silent for ${minutes(v.quietMin!!.toDouble())}, agent unknown" to c.bad

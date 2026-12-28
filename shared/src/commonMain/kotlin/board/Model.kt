@@ -269,6 +269,8 @@ data class SessionView(
     val costIncomplete: Boolean,
     /** How many tasks that are still open it touched. */
     val openTasks: Int,
+    /** Helpers of its own that are at work right now. An orchestrator that waits for them is working, though it says nothing itself. */
+    val helpersWorking: Int = 0,
 )
 
 // Request bodies

@@ -212,8 +212,8 @@ private fun Agents(client: BoardClient, now: Long, v: TaskView) {
                     SessionState.Ended -> "finished" to c.muted
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (a.helper) "Helper ${s.id.substringAfterLast('.').removePrefix("agent-").take(8)}" else "Main session ${s.id.take(8)}", fontWeight = FontWeight.SemiBold)
-                    Text(state.first, color = state.second, fontSize = 14.sp)
+                    Text(if (a.helper) "Helper ${s.id.substringAfterLast('.').removePrefix("agent-").take(8)}" else if (agents.any { it.helper } || s.helpersWorking > 0) "Orchestrator ${s.id.take(8)}" else "Main session ${s.id.take(8)}", fontWeight = FontWeight.SemiBold)
+                    Text(state.first + if (s.helpersWorking > 0) ", ${s.helpersWorking} helper${if (s.helpersWorking == 1) "" else "s"} at work" else "", color = state.second, fontSize = 14.sp)
                 }
                 val grown = s.contextTokens - s.baseTokens
                 Text(

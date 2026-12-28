@@ -39,6 +39,7 @@ Make a run on the page, press **More → Copy prompt for** the run, and paste it
 | Running | the agent reported in the last 10 minutes |
 | No report for 25m | no report, but its session is busy: it is alive and forgot to say so |
 | Checked: working, no report for 2h | after 30 minutes the board looked at the session itself: it is at work |
+| Checked: working through 3 helpers | the session is an orchestrator waiting for its helpers, and they are at work. That counts as working |
 | Checked: not working for 45m | the session has done nothing for that long. It can still be reached |
 | Quiet for 15m | no report, and nothing is known yet about its session |
 | Agent gone | its session has closed |
