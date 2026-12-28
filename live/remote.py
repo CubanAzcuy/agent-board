@@ -141,7 +141,7 @@ SETUP = """<h1>Set up signing in</h1><p>Once. After this the setup link stops wo
 
 
 def door(address, port, inner, kind):
-    """kind "board" passes everything on once signed in. kind "mail" only reads."""
+    """kind "board" passes everything on once signed in. kind "mail" reads, marks as read and answers."""
     here = "%s:%d" % (address, port)
 
     class Handler(BaseHTTPRequestHandler):
@@ -275,8 +275,9 @@ def door(address, port, inner, kind):
                 return
             if "/files/" in url.path.lower() or "%" in url.path.split("?")[0]:
                 return self.say(403, '{"error":"Files can only be read on the computer the board runs on"}')
-            if kind == "mail" and self.command != "GET":
-                return self.say(405, "the mail page only reads")
+            # The mail page reads, and does the two things its owner can do there: mark as read and answer.
+            if kind == "mail" and self.command != "GET" and not (self.command == "POST" and url.path in ("/api/read", "/api/answer")):
+                return self.say(405, "the mail page only reads, marks as read and answers")
             length = int(self.headers.get("Content-Length") or 0)
             if length > 12_000_000:
                 return self.say(413, "too large")
