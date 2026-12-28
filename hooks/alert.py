@@ -16,7 +16,7 @@ OWNER = "robert"
 
 def asked(url):
     try:
-        with urllib.request.urlopen(url, timeout=5) as r:
+        with urllib.request.urlopen(url, timeout=15) as r:
             return json.loads(r.read())
     except (OSError, ValueError):
         return None
