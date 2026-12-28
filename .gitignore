@@ -14,4 +14,9 @@ __pycache__/
 live/remote.auth.json
 live/remote.auth.json.tmp
 live/door.address
+live/door.names
 live/push.topic
+live/board-swift
+live/res/
+live/engine
+swift/.build/

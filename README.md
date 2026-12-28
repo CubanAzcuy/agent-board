@@ -178,6 +178,23 @@ The rules are in `docs/leases.tla`, and `LeaseTest` checks them with random step
 - To put a new build in: build, copy `data/board.json` somewhere, stop the running server, unpack over `live/server`, start it again. Rehearse on a copy of the data with another `PORT` and `BOARD_DATA` first.
 - Memory is capped at 160 MB of Java heap in `server/build.gradle.kts`.
 
+### The Swift board
+
+`swift/` holds the same server written in Swift, on Foundation alone: same API, same `board.json`, same answers. It is one 1.3 MB program that needs no Java, and used 29 MB of memory where the Kotlin one used 222 MB on the same board.
+
+    cd swift && swift build -c release && cd ..
+    cp swift/.build/release/board live/board-swift
+    ./gradlew :server:processResources && rm -rf live/res && cp -R server/build/resources/main live/res
+    echo swift > live/engine
+
+- `live/engine` says which board the watchdog starts: `swift`, or anything else (or no file) for the Kotlin one. To go back: `echo kotlin > live/engine` and stop the Swift board; the watchdog starts the other within a minute
+- If the Swift board does not answer after starting, the watchdog starts the Kotlin one in its place and says so in `~/Library/Logs/agent-keepalive.log`
+- `BOARD_RES` names the folder with `guide.txt` and `web/` (the Kotlin build keeps them inside its jar). `HOST`, `PORT`, `BOARD_DATA` and `BOARD_TOKEN` mean the same as for the Kotlin one
+- It does not compress its answers. The door (`live/remote.py`) does that for whatever arrives unpacked, so the phone gets the same sizes
+- What differs: how a broken request body is described (both answer 400, each in its language's own words). Nothing else is known to
+- It has been built and run on macOS only. The code keeps to Foundation and plain sockets so that Linux and Windows can build it, but nobody has tried
+- **Any change to the rules goes into both** (`server/.../Store.kt` and `swift/Sources/board/Store.swift`, and likewise `Planner`, `Model`, `Handoff`), and then `swift/compare.py` has to say they agree. See Tests
+
 ## Reaching it from another device
 
 The board answers on this computer only. Two ways to reach it from elsewhere:
@@ -200,6 +217,7 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
 | `shared` | models, prices, what can start, time left (JVM and WebAssembly) |
 | `app` | the page and the desktop app, in Compose Multiplatform |
 | `server` | the API in Ktor. It also serves the page |
+| `swift` | the same server in Swift, and `compare.py`, which checks the two give the same answers |
 | `hooks` | the Claude Code session hook |
 | `live` | scripts for a copy that runs all the time. Builds, tokens and backups in it are not in Git |
 | `docs` | the task chart the tests draw |
@@ -211,5 +229,11 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
 - `ServerTest`: the API, one behaviour per test.
 - `RulesTest`: every status step from every status, then 8,000 random steps with the promises in `docs/task-states.md` checked after each. It also draws that file: after changing the rules, copy `server/build/task-states.md` to `docs/`.
 - `StrandedTest`: who can still carry on with a silent task, with a clock moved by hand.
+
+**The two servers against each other.** Start both on spare ports, each with its own copy of the same `board.json`, then:
+
+    python3 swift/compare.py http://127.0.0.1:8798 http://127.0.0.1:8797
+
+It sends about 1,100 requests to both: everything on the board as it is, one run from start to end with every refusal on the way, sessions, notes, leases, small jobs, APIs, archive and restore, then four runs of random steps. Every status code and every answer must be the same, times aside. It never types into a terminal or opens a window: those calls are only tried on sessions that do not exist.
 
 The mail between sessions is a separate tool: `~/Documents/git/agent-post`.

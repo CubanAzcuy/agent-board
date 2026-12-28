@@ -7,16 +7,29 @@
 B=$HOME/Documents/git/agent-board; P=$HOME/Documents/git/agent-post; LOG=$HOME/Library/Logs/agent-keepalive.log
 up() { curl -s -m 5 -o /dev/null "$1" || { sleep 10; curl -s -m 5 -o /dev/null "$1"; }; }
 while true; do
-  if ! up http://127.0.0.1:8790/api && ! pgrep -f "agent-board/.*/server/lib" >/dev/null; then
-    echo "$(date '+%F %T') board was down: starting it" >> "$LOG"
-    (cd "$B" && PORT=8790 nohup live/server/bin/server >> data/server.log 2>&1 &)
+  # live/engine says which board runs: "swift" (live/board-swift, built from swift/) or anything else for the Kotlin one.
+  # If the Swift one does not answer after starting, the Kotlin one is started in its place: both read the same file.
+  if ! up http://127.0.0.1:8790/api && ! pgrep -f "agent-board/live/server/li[b]" >/dev/null && ! pgrep -f "^live/board-swif[t]" >/dev/null; then
+    if [ "$(head -1 "$B/live/engine" 2>/dev/null)" = swift ] && [ -x "$B/live/board-swift" ] && [ -f "$B/live/res/guide.txt" ]; then
+      echo "$(date '+%F %T') board was down: starting it (swift)" >> "$LOG"
+      (cd "$B" && PORT=8790 BOARD_RES="$B/live/res" nohup live/board-swift >> data/server.log 2>&1 &)
+      sleep 8
+      if ! up http://127.0.0.1:8790/api; then
+        echo "$(date '+%F %T') the swift board did not answer: starting the kotlin one instead" >> "$LOG"
+        pkill -f "^live/board-swif[t]"
+        (cd "$B" && PORT=8790 nohup live/server/bin/server >> data/server.log 2>&1 &)
+      fi
+    else
+      echo "$(date '+%F %T') board was down: starting it" >> "$LOG"
+      (cd "$B" && PORT=8790 nohup live/server/bin/server >> data/server.log 2>&1 &)
+    fi
   fi
   if ! up http://127.0.0.1:8791/ && ! pgrep -f "post serve" >/dev/null; then
     echo "$(date '+%F %T') post page was down: starting it" >> "$LOG"
     (cd "$P" && nohup /usr/bin/python3 ./post serve >/dev/null 2>&1 &)
   fi
   # The door can only listen while its address exists: off the VPN it is tried again every round, and says so once an hour.
-  if [ -s "$B/live/door.address" ] && ! pgrep -f "live/remote.py" >/dev/null; then
+  if [ -s "$B/live/door.address" ] && ! pgrep -f "live/remote.p[y]" >/dev/null; then
     A=$(head -1 "$B/live/door.address" | tr -cd '0-9a-fA-F.:')
     N=$(date +%s)
     [ $((N - ${SAID:-0})) -ge 3600 ] && { echo "$(date '+%F %T') door was down: starting it on $A" >> "$LOG"; SAID=$N; }

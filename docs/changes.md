@@ -5,10 +5,12 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Still to do: you asked for these
 
-- Swift version of the board: the page half is done (the plain board below needs no Kotlin). The server half, rewriting the board's rules in Swift, is not started
+- Nothing open
 
 ## Still to do: suggested
 
+- Build the Swift board on Linux or Windows once: it is written to allow it, and nobody has tried
+- Run `docs/leases.tla` through TLC: the model is written, the checker is not installed
 - Check the newest pages on a phone: the home page, the Agents list, the agent card buttons, the mail's new buttons
 
 ## Closed without a change
@@ -100,6 +102,14 @@ Add a line here when something new comes up; move it when it is done.
 
 - One page for all the tools, at `/home` behind the door: what needs you, live numbers, links to board, agents and mail
 - This list, shown on that page
+
+## Done: the Swift board
+
+- The whole server rewritten in Swift, on Foundation alone (`swift/`): same API, same file, same rules. 1.3 MB, no Java, 29 MB of memory against 222 MB
+- `swift/compare.py` sends about 1,100 requests to both servers and compares every answer: none differed, and the files both saved were the same. 3,600 requests from 24 clients at once: no error, no task claimed twice, memory back to 26 MB afterwards
+- It runs the live board since 2026-12-28. `live/engine` picks the server; the watchdog falls back to the Kotlin one if the Swift one does not answer (tried: Kotlin took over in 53 s, Swift was back in 27 s)
+- The door now compresses what the inner server did not, so the phone gets the board in 223 KB instead of 992 KB
+- An agent's tasks in `/api/agents` come in a fixed order (they came in the order of the file)
 
 ## Done: checks
 

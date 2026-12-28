@@ -219,7 +219,7 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
             // Without a folder there is only the name of its record's folder, which is the path with dashes for slashes.
             val folder = se.cwd.trimEnd('/').substringAfterLast('/').ifEmpty { se.project.substringAfterLast("-git-").substringAfterLast("-Users-").takeLast(40) }
             return AgentView(viewSession(se, now, open), se.parent.isNotEmpty(), se.parent, se.brief, se.transcript, se.calls, se.startedAt, se.activeAt,
-                s.notes.filter { it.session == se.id }.takeLast(5), folder, se.tasks.keys.filter { it in open }.take(12), held[se.id].orEmpty().take(20))
+                s.notes.filter { it.session == se.id }.takeLast(5), folder, se.tasks.keys.filter { it in open }.sorted().take(12), held[se.id].orEmpty().take(20))
         }
         val mains = s.sessions.filter { it.parent.isEmpty() && !it.ended }.map(::view).filter { it.session.idleMin < 48 * 60 }.sortedBy { it.session.idleMin }
         return mains.flatMap { m ->
