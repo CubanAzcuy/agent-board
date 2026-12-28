@@ -203,10 +203,14 @@ def door(address, port, inner, kind):
                 if self.command == "GET" and url.path == "/door":
                     if auth:
                         return self.page(LOGIN % "")
-                    given = parse_qs(url.query).get("token", [""])[0]
+                    # A link that was copied picks up things: a quote mark, a full stop, a capital from the phone's keyboard.
+                    given = re.sub(r"[^a-z0-9]", "", parse_qs(url.query).get("token", [""])[0].lower())
                     if same(given, token()):
                         return self.setup_page(given)
-                    return self.page("<h1>Agent board</h1><p>Signing in is not set up yet. Open the setup link, which ends in <b>/door?token=…</b></p>", 401)
+                    wrong = '<p class="bad">That token is not the right one. Type it again, 16 letters and digits.</p>' if given else ""
+                    return self.page('<h1>Agent board</h1><p>Signing in is not set up yet. Type the setup token to begin.</p>%s<form method="get" action="/door">'
+                                     '<label for="t">Setup token</label><input id="t" name="token" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" required autofocus>'
+                                     '<button>Continue</button></form>' % wrong, 401)
                 if self.command != "POST":
                     return self.say(405, "not here")
                 wait = locked()
