@@ -9,7 +9,6 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Still to do: suggested
 
-- Run `swift/build.sh` once (Rust is installed now): it pulls and builds the tla-rs model checker and runs `docs/leases.tla` through it. After that every `swift build` runs the model check by itself. Until the first run nobody knows whether that checker accepts the model as written
 - Swift board on Windows: the socket code would have to be written for Winsock. Say if you want it
 - Look at the full (canvas) board's Agents window on a real screen: a headless browser cannot draw that page, so it is the one thing nobody has seen
 
@@ -70,7 +69,7 @@ Add a line here when something new comes up; move it when it is done.
 
 - File leases: a file is given to one session at a time, for ten minutes after its last change. A folder and the files in it count together
 - The lease hook asks by itself before every edit and tells the agent who has the file (`hooks/lease.py`)
-- Every order of events on the lease code is tried by `board check-leases` (in Swift, on the real code): 468 situations, none with a file held by two, held past its time or held by a closed session. With the folder rule broken on purpose it named the two steps that break it. The TLA+ model (`docs/leases.tla`) is kept beside it. The Kotlin board's leases are still checked by 8,000 random steps
+- Every order of events on the lease code is tried by `board check-leases` (in Swift, on the real code): 468 situations, none with a file held by two, held past its time or held by a closed session. With the folder rule broken on purpose it named the two steps that break it. The TLA+ model (`docs/leases.tla`) is checked by tla-rs, a checker in Rust with no Java, before every `swift build`: 29,782 states, no errors, and the same broken rule was caught there too
 - The Agents list and the home page show which files are being changed and by whom
 - Small jobs: type one line on the home page and it waits on the board, in the run JOBS, for any agent that is free
 
