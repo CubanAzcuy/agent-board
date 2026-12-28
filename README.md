@@ -173,6 +173,7 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
   - Five wrong tries lock signing in for 5 minutes, then longer. A code works once
   - **Lost the password or the phone**: on this computer run `live/remote.py reset`, start the door again, and use the new setup link
   - It is plain HTTP: what you type is protected by the VPN, not by the door. Never put it on the internet. Files on the computer can't be read through it
+  - **Home page**: `http://ADDRESS:8792/home` is where signing in lands. It says what needs you, gives live numbers, links to the board, the agents and the mail, and lists every change asked for or suggested (`docs/changes.md`)
 - **On the internet**: set `HOST=0.0.0.0` and a long random `BOARD_TOKEN`, put HTTPS in front, and visit `https://your-site/#token=YOUR_TOKEN`.
 
 ## Code

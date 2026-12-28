@@ -14,6 +14,7 @@ import json, os, re, subprocess, sys, time, urllib.request
 from datetime import datetime
 
 BOARD = os.environ.get("BOARD_URL", "http://127.0.0.1:8790")
+POST = os.path.expanduser("~/Documents/git/agent-post/post")
 CACHE = os.path.expanduser("~/Library/Caches/agent-board/sessions")
 TASK_IN_ADDRESS = re.compile(r"/api/tasks/([A-Za-z0-9][A-Za-z0-9-]*)")
 TASK_NAMED = re.compile(r"\b(r\d+-[A-Za-z0-9][A-Za-z0-9-]*[A-Za-z0-9]|[A-Z][A-Z0-9]{0,5}-[A-Za-z][A-Za-z0-9-]*[A-Za-z0-9])\b")
@@ -97,7 +98,7 @@ def read(path, state):
                     if b.get("name") == "Bash" and "--as" in text:
                         # The name it sends mail under: the one it uses most, never a placeholder from a manual.
                         for name in MAIL_NAME.findall(text):
-                            if name not in ("NAME", "ADDRESS", "me", "ME"):
+                            if name not in ("NAME", "ADDRESS", "me", "ME", "robert"):       # robert is the owner's inbox, never an agent's name
                                 state.setdefault("mails", {})[name] = state.get("mails", {}).get(name, 0) + 1
                     # Only a command that changes a task counts. Reading one, or searching for its name, is not working on it.
                     if b.get("name") != "Bash" or "/api/tasks/" not in text or "curl" not in text or not re.search(r"PATCH|/claim|/usage", text):
@@ -206,6 +207,14 @@ def main():
     if re.fullmatch(r"block:[0-9a-f-]{36}", pane) and event != "SessionEnd":
         sent["rex"], sent["pid"] = pane, claude_pid()
     sent["cwd"] = str(said.get("cwd") or "")[:500]
+    # The project and branch, as the mail between sessions names them, so the board and the mail call this session the same.
+    if sent["cwd"] and os.path.isfile(POST):
+        try:
+            here = re.search(r"--project (\S+)(?: --branch (\S+))?", subprocess.run([POST, "here"], cwd=sent["cwd"], capture_output=True, text=True, timeout=3).stdout)
+            if here:
+                sent["repo"], sent["branch"] = here.group(1), here.group(2) or ""
+        except (OSError, subprocess.SubprocessError):
+            pass
     board("PUT", "/api/sessions/" + session, sent)
     if event == "SessionEnd":
         # The session is closing: the board has its last numbers, so what was kept here to read its record faster can go.

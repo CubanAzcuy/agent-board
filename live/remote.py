@@ -140,6 +140,48 @@ SETUP = """<h1>Set up signing in</h1><p>Once. After this the setup link stops wo
 <button>Save and sign in</button></form>"""
 
 
+def asked(port, path):
+    """What the board or the mail page on this computer answers, or None."""
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        c.request("GET", path, headers={"Host": "127.0.0.1:%d" % port})
+        r = c.getresponse()
+        return json.loads(r.read()) if r.status == 200 else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        c.close()
+
+
+def summary():
+    """The few numbers of the home page, from the board and the mail page."""
+    out = {"board": None, "agents": None, "mail": None}
+    b = asked(8790, "/api/board")
+    if b:
+        tasks = [t for r in b["runs"] for t in r["tasks"]]
+        count = lambda status: sum(1 for t in tasks if t["task"]["status"] == status)
+        going = [r for r in b["runs"] if r["summary"]["open"] or r["summary"]["running"] or any(t["task"]["status"] == "review" for t in r["tasks"])]
+        out["board"] = {
+            "running": count("running"), "queued": count("queued"), "done": count("done"), "review": count("review"), "active": len(going),
+            "stranded": sum(r["summary"]["stranded"] for r in b["runs"]), "stalled": sum(1 for r in b["runs"] if r["summary"]["stalled"]),
+            "stopped": sum(1 for r in b["runs"] if r["run"].get("stopped")), "problems": [str(p)[:300] for p in b.get("problems", [])][:10],
+            "runs": [{"code": r["run"]["code"], "name": r["run"]["name"][:80], "progress": r["summary"]["progress"], "running": r["summary"]["running"],
+                      "review": sum(1 for t in r["tasks"] if t["task"]["status"] == "review"),
+                      "flag": "Stopped" if r["run"].get("stopped") else "Stalled" if r["summary"]["stalled"] else ""} for r in going][:30]}
+    a = asked(8790, "/api/agents")
+    if a is not None:
+        mains = [x["session"] for x in a if not x["helper"]]
+        out["agents"] = {"working": sum(1 for x in mains if x["state"] == "working"), "idle": sum(1 for x in mains if x["state"] == "idle"),
+                         "helpers": sum(1 for x in a if x["helper"]), "large": sum(1 for x in mains if x["contextTokens"] >= 250_000)}
+    m = asked(8791, "/api/state")
+    if m:
+        mine = [x for x in m["agents"] if x["name"] == "robert"]
+        # The same rule as the mail page: mail came since it last looked, and that was over half an hour ago.
+        silent = [x["name"] for x in m["agents"] if x["name"] != "robert" and x["unread"] and x["seen"] >= 1800 and x["newest"] and x["seenAt"] < x["newest"]]
+        out["mail"] = {"forYou": sum(x["unread"] for x in mine), "messages": m["stats"]["messages"], "inboxes": len(m["agents"]), "silent": silent[:12]}
+    return out
+
+
 def door(address, port, inner, kind):
     """kind "board" passes everything on once signed in. kind "mail" reads, marks as read and answers."""
     here = "%s:%d" % (address, port)
@@ -235,7 +277,7 @@ def door(address, port, inner, kind):
                     salt = secrets.token_hex(16)
                     auth = {"salt": salt, "hash": hashed(password, salt), "rounds": ROUNDS, "totp": pending.pop("key"), "last_step": step, "sessions": {}}
                     fails["count"] = 0
-                    return self.go("/", sign_in(auth))
+                    return self.go("/home" if kind == "board" else "/", sign_in(auth))
                 if url.path == "/door/login" and auth:
                     # Both are always checked, so a wrong password and a wrong code take the same time and say the same thing.
                     right = same(hashed(sent.get("password", ""), auth["salt"], auth["rounds"]), auth["hash"])
@@ -245,7 +287,7 @@ def door(address, port, inner, kind):
                         return self.page(LOGIN % '<p class="bad">The password or the code is not right. A code works once.</p>', 401)
                     auth["last_step"] = step
                     fails["count"] = 0
-                    return self.go("/", sign_in(auth))
+                    return self.go("/home" if kind == "board" else "/", sign_in(auth))
                 return self.say(404, "not here")
 
         def signed_in(self, url):
@@ -277,6 +319,16 @@ def door(address, port, inner, kind):
                 return
             if self.signed_in(url) is not None:
                 return
+            # The home page: the door's own, with numbers from both tools.
+            if kind == "board" and self.command == "GET" and url.path in ("/home", "/home/summary", "/home/changes"):
+                if url.path == "/home/summary":
+                    return self.say(200, json.dumps(summary()), kind="application/json")
+                name = os.path.join(HERE, "home.html") if url.path == "/home" else os.path.join(HERE, "..", "docs", "changes.md")
+                try:
+                    with open(name, encoding="utf-8") as f:
+                        return self.say(200, f.read(), kind="text/html" if url.path == "/home" else "text/plain")
+                except OSError:
+                    return self.say(404, "not here")
             if "/files/" in url.path.lower() or "%" in url.path.split("?")[0]:
                 return self.say(403, '{"error":"Files can only be read on the computer the board runs on"}')
             # The mail page reads, and does the two things its owner can do there: mark as read and answer.

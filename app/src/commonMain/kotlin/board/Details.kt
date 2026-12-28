@@ -168,6 +168,7 @@ private fun Facts(client: BoardClient, now: Long, v: TaskView) {
             SessionState.Idle -> "idle for ${minutes(s.idleMin.toDouble())}"
             SessionState.Ended -> "closed, nobody is working on this"
         }
+        Fact("Agent", s.name + if (s.place.isNotEmpty()) ", ${s.place}" else "")
         Fact("Session", state + if (s.openTasks > 1) ", has ${s.openTasks} open tasks" else "")
         if (s.contextTokens > 0) Fact("Context", (if (s.baseTokens > 0) "began with ${tokens(s.baseTokens)}, now " else "") + "${tokens(s.contextTokens)} tokens carried along" + if (s.contextTokens >= LARGE_CONTEXT) ". Large: every turn rereads it, a fresh session would be cheaper" else "")
         if (v.ownReview) Fact("Review", "Done by the session that did the work, so not a second pair of eyes")
@@ -261,7 +262,9 @@ private fun AgentCard(client: BoardClient, now: Long, a: AgentView, orchestrator
                     SessionState.Ended -> "finished" to c.muted
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.Center) {
-                    Text((if (a.helper) "Helper ${s.id.substringAfterLast('.').removePrefix("agent-").take(8)}" else if (orchestrator || s.helpersWorking > 0) "Orchestrator ${s.id.take(8)}" else "Main session ${s.id.take(8)}") + (if (a.where.isNotEmpty() && !a.helper) " in ${a.where}" else ""), fontWeight = FontWeight.SemiBold)
+                    // The same name as its mailbox when it has one, then where it works: project and branch.
+                    Text((if (a.helper) "Helper " else if (orchestrator || s.helpersWorking > 0) "Orchestrator " else "") + s.name, fontWeight = FontWeight.SemiBold)
+                    if (!a.helper) Text(s.place.ifEmpty { a.where }, color = c.muted, fontSize = 14.sp)
                     Text(state.first + if (s.helpersWorking > 0) ", ${s.helpersWorking} helper${if (s.helpersWorking == 1) "" else "s"} at work" else "", color = state.second, fontSize = 14.sp)
                 }
                 val grown = s.contextTokens - s.baseTokens
@@ -280,7 +283,7 @@ private fun AgentCard(client: BoardClient, now: Long, a: AgentView, orchestrator
                     Text("Holds", Modifier.padding(top = 12.dp), color = c.muted, fontSize = 13.sp)
                     a.tasks.forEach { id -> TextButton({ onTask(id) }) { Text(id) } }
                 }
-                if (s.mail.isNotEmpty() && !a.helper) Text("Mail name: ${s.mail}", color = c.muted, fontSize = 13.sp)
+                if (!a.helper) Text((if (s.mail.isNotEmpty()) "Mailbox ${s.mail}, session ${s.id.take(8)}" else "No mailbox yet, session ${s.id.take(8)}"), color = c.muted, fontSize = 13.sp)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilledTonalButton({ scope.launch { tail = client.fetch("/api/sessions/${s.id}/tail") ?: "Its record can't be read from here." } }) { Text(if (tail == null) "What is it doing?" else "Look again") }
                     if (tail != null) TextButton({ tail = null }) { Text("Hide") }

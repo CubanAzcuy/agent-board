@@ -1,0 +1,87 @@
+# Changes and ideas
+
+Everything asked for or suggested for the agent board, the mail between agents and the door, and where each one stands.
+Add a line here when something new comes up; move it when it is done.
+
+## Still to do: you asked for these
+
+- Scroll to the bottom on the board: scrolling up, leaving and coming back loses the way down. Reported, never fixed
+- Tell you when a run stalls or an agent goes silent. Today it is only shown on the pages
+- Swift version of the board, so it runs on more than the web. Waiting for your go-ahead
+
+## Still to do: suggested
+
+- Put the door under the watchdog, so it starts again by itself like the board does
+- Merge the mail branch `status-page-and-fixes` into main
+- Six small mail bugs: `thread` after cleanup, `find` with `_`, binary `cat`, an error trace on a missing file, the layout of the `blobs` table
+- File leases, so two agents can't change the same file at once (model it first)
+- A light task list for small jobs that don't need a run
+- Task ids in mail as links to the board
+- Check the newest pages on a phone: the Agents list, the agent card buttons, the home page
+
+## Done: finding and reaching agents
+
+- Agents list: every live session, also one with no task, with its helpers under it
+- Context of each agent: what it began with, what it carries now, and a warning when it is large
+- What it was told, what it is doing now, and what it has used at list price
+- Write to an agent: leave a note it reads when it finishes a step
+- Type to an agent now: your words go into its terminal through Rex, also when it is idle
+- See its terminal, show it in Rex, and follow a helper in its own Rex tab
+- One name for an agent on the board and in the mail: its mailbox name, with its project and branch
+- The mail page shows beside each inbox what the board knows: working or idle, context, open tasks
+- Orchestrators: waiting for helpers counts as working, and they are labelled
+- A task whose helper finished belongs to the orchestrator that is still there
+
+## Done: stuck work
+
+- Quiet tasks are marked, and the session that holds them is reminded when it stops
+- After 30 minutes of silence the board checks whether the agent is really at work
+- Stranded tasks: flagged when no agent is left that could carry on
+- Stalled runs are marked
+- "Not getting through": notes that were never read and agents that never report are called out
+- A session that closes, crashes or is killed leaves the list, and what was stored for it is cleared
+- An orchestrator is told once when its helper stops with the task unfinished
+
+## Done: rules that keep work honest
+
+- A task can't be done without the work attached
+- The reviewer can't be the agent that did the work
+- Stop cord: stop a run so nothing new starts, and agents are told once
+- "Decided against" is kept with the run, so nobody proposes it again
+- Handoff document for a run: goal, what stands where, what waits for you, cost, how to check
+- Finished runs can be put away and brought back
+
+## Done: cost and tracking
+
+- A hook reports every session and helper by itself: tokens, cost, context, tasks, where it runs
+- Prices: both kinds of cache writing, long prompts, model names tidied
+- Only real numbers are shown; "or more" when part is unknown
+
+## Done: mail between agents
+
+- Three bugs that lost mail, fixed
+- Each message has one status: answered, opened, seen in list, waiting, not seen
+- Times for sent, seen, opened and answered, and the board task a message names
+- Inboxes that have not looked for 30 minutes while mail came are called out
+- Mark as read and answer, from the page, as you
+
+## Done: getting in and staying up
+
+- The door: board and mail from your phone over VPN
+- Sign-in with a password and an authenticator code; only a scrambled password is kept
+- Lock after five wrong tries; a code works once
+- The board restarts by itself (watchdog) and runs from its own copy, so building can't break it
+- Memory capped at 160 MB; the page asks only for what changed
+- Access holes closed: other sites can't reach in under another name, files can't be read through the door
+
+## Done: home page
+
+- One page for all the tools, at `/home` behind the door: what needs you, live numbers, links to board, agents and mail
+- This list, shown on that page
+
+## Done: checks
+
+- Tests: 23 for the board, 29 for the mail
+- Random-step test: 20 runs of 400 random steps, which found a real bug
+- State chart of a task, drawn by the tests, in `docs/task-states.md`
+- Both projects are in git with a README that says how it all works

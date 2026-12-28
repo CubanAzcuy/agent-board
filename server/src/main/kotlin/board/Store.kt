@@ -340,7 +340,7 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
             se.id, if (se.ended) SessionState.Ended else if (idle < QUIET_AFTER_MIN) SessionState.Working else SessionState.Idle, idle, se.contextTokens, se.baseTokens,
             se.uses.sumOf { it.inputTokens + it.cacheReadTokens + it.cacheWriteTokens + it.cacheWrite1hTokens }, se.uses.sumOf { it.outputTokens },
             costs.filterNotNull().takeIf { it.isNotEmpty() }?.sum(), null in costs, se.tasks.keys.count { it in open },
-            helpers.count { now - it < QUIET_AFTER_MIN * 60_000L }, se.rex.isNotEmpty() && se.parent.isEmpty() && !se.ended, se.mail,
+            helpers.count { now - it < QUIET_AFTER_MIN * 60_000L }, se.rex.isNotEmpty() && se.parent.isEmpty() && !se.ended, se.mail, se.repo, se.branch,
         )
     }
 
@@ -356,7 +356,7 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
         fun real(task: String) = if (task in known) task else codes[task.substringBefore('-').uppercase()]?.let { "$it-${task.substringAfter('-')}" } ?: task
         if (se.named.size > 50) throw Problem(400, "At most 50 named tasks")
         if (se.rex.isNotEmpty() && !se.rex.matches(Regex("block:[0-9a-f-]{36}"))) throw Problem(400, "rex is a block id")
-        val new = se.copy(id = id, reportedAt = clock(), cwd = se.cwd.take(500), mail = se.mail.take(120), brief = se.brief.take(4000), named = se.named.map(::real).distinct(), activeAt = se.activeAt.takeIf { it > 0 } ?: clock(), tasks = se.tasks.entries.groupBy({ real(it.key) }, { it.value }).mapValues { it.value.max() })
+        val new = se.copy(id = id, reportedAt = clock(), cwd = se.cwd.take(500), mail = se.mail.take(120), repo = se.repo.take(80), branch = se.branch.take(120), brief = se.brief.take(4000), named = se.named.map(::real).distinct(), activeAt = se.activeAt.takeIf { it > 0 } ?: clock(), tasks = se.tasks.entries.groupBy({ real(it.key) }, { it.value }).mapValues { it.value.max() })
         val keep = clock() - 30L * 24 * 3_600_000
         // A helper that stops with its task still running is the first thing to try to mend: its parent is told, once.
         val before = s.sessions.find { it.id == id }

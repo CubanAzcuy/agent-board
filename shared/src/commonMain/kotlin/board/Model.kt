@@ -237,6 +237,9 @@ data class Session(
     val cwd: String = "",
     /** The name it uses for mail between sessions, if it sends any. */
     val mail: String = "",
+    /** The project and branch it works in, named as the mail names them, so both tools call it the same. */
+    val repo: String = "",
+    val branch: String = "",
 )
 
 /** Something the person wrote to one session on the board. It waits here until that session next pauses and its hook fetches it. */
@@ -283,7 +286,14 @@ data class SessionView(
     /** True when it runs in a terminal pane the board can type into, read and bring to the front. */
     val pane: Boolean = false,
     val mail: String = "",
-)
+    val repo: String = "",
+    val branch: String = "",
+) {
+    /** What both the board and the mail call it: its mail name when it has one, else the start of its id. */
+    val name: String get() = mail.ifEmpty { id.substringAfterLast('.').removePrefix("agent-").take(8) }
+    /** Where it works, like "MetalCompose @ work", or "". */
+    val place: String get() = if (repo.isEmpty()) "" else if (branch.isEmpty()) repo else "$repo @ $branch"
+}
 
 // Request bodies
 
