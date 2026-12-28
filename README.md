@@ -60,7 +60,11 @@ Make a run on the page, press **More → Copy prompt for** the run, and paste it
   - the context it **began with** and what it **carries now**, in tokens. "Large" means 250,000 or more: every turn rereads it.
   - what it was told (a helper's whole job, or how the session began)
   - **What is it doing?** shows the last things it said and did
-  - **Write to this agent**: leave a note for a main session. It gets the note when it next finishes a step
+  - **Write to this agent**: two ways to reach a main session
+    - **Type it to the agent now**: typed into its terminal pane through Rex, as if you sat there. It works for an idle session too. Only offered when the session runs in a Rex pane and Claude Code is still running in it
+    - **Leave a note**: waits on the board until the session next finishes a step
+  - **See its terminal** shows what its pane shows. **Show in Rex** brings the pane to the front on the Mac
+  - A helper has no terminal. **Follow it in a Rex tab** opens a tab that prints what the helper says and does as it happens
 - **Facts** on the right: agent, model, time, cost, session, and the buttons to queue again, put back or cancel.
 
 ## How the numbers work
@@ -116,6 +120,8 @@ Turn it on by adding this to `~/.claude/settings.json` under `"hooks"`, for each
 - It keeps its place in each record in `~/Library/Caches/agent-board/sessions/`. Delete that folder after changing what the hook measures.
 - It never breaks a session: any problem ends quietly, and the board being down costs two seconds.
 
+Each report also says where the session can be reached: its Rex pane (`REX_BLOCK`), the Claude Code process, its folder, and the name it sends mail under.
+
 Two limits to know:
 
 - A session only hears from the board when it finishes a step. An idle session hears nothing until it next works.
@@ -152,7 +158,7 @@ A task can say which part of the project it belongs to (`area`, like Android). T
 
 The board answers on this computer only. Two ways to reach it from elsewhere:
 
-- **On your own network or VPN**: `live/remote.py ADDRESS` listens on `ADDRESS:8792` (board) and `ADDRESS:8793` (mail page) and asks for the token in `live/remote.token`. Open `http://ADDRESS:8792/?token=TOKEN` once; a cookie then keeps you in for 30 days. It is plain HTTP, so never put it on the internet. Files on the computer can't be read through it.
+- **On your own network or VPN**: `live/remote.py ADDRESS` listens on `ADDRESS:8792` (board) and `ADDRESS:8793` (mail page) and asks for the token in `live/remote.token`. Open `http://ADDRESS:8792/?token=TOKEN` once; a cookie then keeps you in for 30 days. It is plain HTTP, so never put it on the internet. Files on the computer can't be read through it. Whoever has the token can write to your agents and type into their terminals, so treat it like a password.
 - **On the internet**: set `HOST=0.0.0.0` and a long random `BOARD_TOKEN`, put HTTPS in front, and visit `https://your-site/#token=YOUR_TOKEN`.
 
 ## Code

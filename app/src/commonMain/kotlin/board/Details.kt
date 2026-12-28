@@ -230,6 +230,8 @@ private fun Agents(client: BoardClient, now: Long, v: TaskView) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilledTonalButton({ scope.launch { tail = client.fetch("/api/sessions/${s.id}/tail") ?: "Its record can't be read from here." } }) { Text(if (tail == null) "What is it doing?" else "Look again") }
                     if (tail != null) TextButton({ tail = null }) { Text("Hide") }
+                    if (s.pane) TextButton({ scope.launch { tail = client.fetch("/api/sessions/${s.id}/screen") ?: "Its terminal can't be read: Claude Code may have closed there." } }) { Text("See its terminal") }
+                    if (s.pane || a.helper) TextButton({ scope.launch { client.send(HttpMethod.Post, "/api/sessions/${s.id}/open", "{}") } }) { Text(if (a.helper) "Follow it in a Rex tab" else "Show in Rex") }
                     TextButton({ copyText(a.transcript) }) { Text("Copy path of its record") }
                 }
                 tail?.let { SelectionContainer { Text(it, Modifier.fillMaxWidth().background(c.page, RoundedCornerShape(6.dp)).padding(10.dp), fontSize = 13.sp) } }
@@ -237,7 +239,7 @@ private fun Agents(client: BoardClient, now: Long, v: TaskView) {
                     Column(Modifier.fillMaxWidth().background(c.page, RoundedCornerShape(6.dp)).padding(10.dp)) {
                         Text("You, ${ago(now, n.at)}: ${n.text}", fontSize = 14.sp)
                         val late = n.deliveredAt == null && now - n.at > NOTE_LATE_MIN * 60_000L
-                        Text(
+                        if (n.typed) Text("Typed into its terminal", color = c.go, fontSize = 13.sp) else Text(
                             n.deliveredAt?.let { "It got this ${ago(now, it)}" } ?: if (late) "Not delivered for ${minutes((now - n.at) / 60_000.0)}: " + (if (s.state == SessionState.Working) "it is working, so its hook may be off" else "it is idle and only reads notes when it works")
                             else "Waiting: it gets this when it next finishes a step",
                             color = if (n.deliveredAt != null) c.go else if (late) c.bad else c.warn, fontSize = 13.sp,
@@ -252,8 +254,14 @@ private fun Agents(client: BoardClient, now: Long, v: TaskView) {
                             scope.launch {
                                 if (client.send(HttpMethod.Post, "/api/sessions/${s.id}/notes", requestJson.encodeToString(serializer<NewNote>(), NewNote(words.trim(), v.task.id))) != null) { words = ""; sent++; asked++ }
                             }
-                        }, enabled = words.isNotBlank()) { Text("Send") }
-                        Text(if (s.state == SessionState.Working) "It reads this when it finishes its current step" else "It is idle: it reads this when it next does something", color = c.muted, fontSize = 13.sp)
+                        }, enabled = words.isNotBlank()) { Text(if (s.pane) "Leave a note" else "Send") }
+                        // Typing into its terminal reaches it now, also when it is idle and would never look at the board.
+                        if (s.pane) Button({
+                            scope.launch {
+                                if (client.send(HttpMethod.Post, "/api/sessions/${s.id}/type", requestJson.encodeToString(serializer<NewNote>(), NewNote(words.replace('\n', ' ').trim(), v.task.id))) != null) { words = ""; asked++ }
+                            }
+                        }, enabled = words.isNotBlank()) { Text("Type it to the agent now") }
+                        Text(if (s.pane) "Now: typed into its terminal as if you were there. A note waits until it finishes a step" else if (s.state == SessionState.Working) "It reads this when it finishes its current step" else "It is idle: it reads this when it next does something", color = c.muted, fontSize = 13.sp)
                     }
                 }
             }

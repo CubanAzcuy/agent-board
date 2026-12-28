@@ -242,6 +242,32 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
         s.copy(nextNote = s.nextNote + 1, notes = (s.notes.filter { (it.deliveredAt ?: Long.MAX_VALUE) > clock() - 7L * 24 * 3_600_000 } + note).takeLast(500)) to note
     }
 
+    fun session(id: String) = read().sessions.find { it.id == id } ?: throw Problem(404, "No session '$id'")
+
+    /** Types the person's words into the session's own terminal, now. Kept as a note so the page shows what was said and when. */
+    fun typeTo(sessionId: String, n: NewNote): Note {
+        val se = session(sessionId)
+        if (se.parent.isNotEmpty()) throw Problem(409, "A helper has no terminal. Write to the session that started it")
+        if (n.text.isBlank() || n.text.length > 4000) throw Problem(400, "Write 1 to 4000 characters")
+        Rex.say(se, n.text)
+        return change { s ->
+            val note = Note(s.nextNote, sessionId, n.text.trim(), clock(), n.task, clock(), typed = true)
+            s.copy(nextNote = s.nextNote + 1, notes = (s.notes + note).takeLast(500)) to note
+        }
+    }
+
+    /** Shows a session in the terminal app: its own pane, or for a helper a new tab that follows its record. */
+    fun openInRex(sessionId: String) {
+        val se = session(sessionId)
+        if (se.parent.isEmpty()) return Rex.show(se)
+        val file = record(se)?.takeIf { it.isFile } ?: throw Problem(404, "The record of this helper is not on this computer")
+        val watcher = File(file().absoluteFile.parentFile.parentFile, "hooks/watch.py")
+        if (!watcher.isFile) throw Problem(500, "hooks/watch.py is missing beside the board's data")
+        Rex.follow("helper " + sessionId.substringAfterLast('.').removePrefix("agent-").take(8), watcher, file)
+    }
+
+    private fun file() = file
+
     /** Hands a session what is waiting for it, once. */
     fun takeNotes(sessionId: String): List<Note> {
         if (read().notes.none { it.session == sessionId && it.deliveredAt == null }) return emptyList()
@@ -294,7 +320,7 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
             se.id, if (se.ended) SessionState.Ended else if (idle < QUIET_AFTER_MIN) SessionState.Working else SessionState.Idle, idle, se.contextTokens, se.baseTokens,
             se.uses.sumOf { it.inputTokens + it.cacheReadTokens + it.cacheWriteTokens + it.cacheWrite1hTokens }, se.uses.sumOf { it.outputTokens },
             costs.filterNotNull().takeIf { it.isNotEmpty() }?.sum(), null in costs, se.tasks.keys.count { it in open },
-            helpers.count { now - it < QUIET_AFTER_MIN * 60_000L },
+            helpers.count { now - it < QUIET_AFTER_MIN * 60_000L }, se.rex.isNotEmpty() && se.parent.isEmpty() && !se.ended, se.mail,
         )
     }
 
@@ -309,7 +335,8 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
         // Agents may have said MC-T19 for r1-t19.
         fun real(task: String) = if (task in known) task else codes[task.substringBefore('-').uppercase()]?.let { "$it-${task.substringAfter('-')}" } ?: task
         if (se.named.size > 50) throw Problem(400, "At most 50 named tasks")
-        val new = se.copy(id = id, reportedAt = clock(), brief = se.brief.take(4000), named = se.named.map(::real).distinct(), activeAt = se.activeAt.takeIf { it > 0 } ?: clock(), tasks = se.tasks.entries.groupBy({ real(it.key) }, { it.value }).mapValues { it.value.max() })
+        if (se.rex.isNotEmpty() && !se.rex.matches(Regex("block:[0-9a-f-]{36}"))) throw Problem(400, "rex is a block id")
+        val new = se.copy(id = id, reportedAt = clock(), cwd = se.cwd.take(500), mail = se.mail.take(120), brief = se.brief.take(4000), named = se.named.map(::real).distinct(), activeAt = se.activeAt.takeIf { it > 0 } ?: clock(), tasks = se.tasks.entries.groupBy({ real(it.key) }, { it.value }).mapValues { it.value.max() })
         val keep = clock() - 30L * 24 * 3_600_000
         // A helper that stops with its task still running is the first thing to try to mend: its parent is told, once.
         val before = s.sessions.find { it.id == id }

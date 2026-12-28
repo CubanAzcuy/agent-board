@@ -242,6 +242,19 @@ class ServerTest {
         assertEquals(1, Regex("has stopped").findAll(told).count())
     }
 
+    @Test fun nothingIsTypedWhereClaudeIsNotRunning() = board {
+        send("PUT", "/api/sessions/main", """{"id":"x","rex":"block:01a2b8d2-4e42-74ce-a938-8174552e4d68","pid":1}""")
+        send("PUT", "/api/sessions/main.h", """{"id":"x","parent":"main"}""")
+        assertEquals(400, send("PUT", "/api/sessions/bad", """{"id":"x","rex":"; rm -rf"}""").status.value)
+        // pid 1 is not Claude Code, so the pane is never touched.
+        assertEquals(409, send("POST", "/api/sessions/main/type", """{"text":"hello"}""").status.value)
+        assertEquals(409, client.get("/api/sessions/main/screen").status.value)
+        assertEquals(409, send("POST", "/api/sessions/main/open", "{}").status.value)
+        assertEquals(409, send("POST", "/api/sessions/main.h/type", """{"text":"hello"}""").status.value)
+        assertEquals(404, send("POST", "/api/sessions/nobody/type", """{"text":"hello"}""").status.value)
+        assertFalse(Rex.claudeIn(ProcessHandle.current().pid()))
+    }
+
     @Test fun runsHaveShortCodes() = board {
         assertTrue("\"code\":\"MC\"" in send("POST", "/api/runs", """{"name":"MetalCompose one"}""").bodyAsText())
         assertTrue("\"code\":\"MC2\"" in send("POST", "/api/runs", """{"name":"MetalCompose two"}""").bodyAsText())

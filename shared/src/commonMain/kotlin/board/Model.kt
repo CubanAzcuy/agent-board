@@ -230,10 +230,17 @@ data class Session(
     val startedAt: Long = 0,
     /** When the board last heard from its hook. The board sets this itself. */
     val reportedAt: Long = 0,
+    /** The Rex pane it runs in, and the process it runs as: where the board can type to it, and how it knows somebody is still there. */
+    val rex: String = "",
+    val pid: Long = 0,
+    /** The folder it works in. */
+    val cwd: String = "",
+    /** The name it uses for mail between sessions, if it sends any. */
+    val mail: String = "",
 )
 
 /** Something the person wrote to one session on the board. It waits here until that session next pauses and its hook fetches it. */
-@Serializable data class Note(val id: Int, val session: String, val text: String, val at: Long, val task: String = "", val deliveredAt: Long? = null)
+@Serializable data class Note(val id: Int, val session: String, val text: String, val at: Long, val task: String = "", val deliveredAt: Long? = null, /** Typed straight into its terminal instead of waiting for it to pause. */ val typed: Boolean = false)
 @Serializable data class NewNote(val text: String, val task: String = "")
 
 /** One agent that worked on a task, with enough to look into it. */
@@ -271,6 +278,9 @@ data class SessionView(
     val openTasks: Int,
     /** Helpers of its own that are at work right now. An orchestrator that waits for them is working, though it says nothing itself. */
     val helpersWorking: Int = 0,
+    /** True when it runs in a terminal pane the board can type into, read and bring to the front. */
+    val pane: Boolean = false,
+    val mail: String = "",
 )
 
 // Request bodies

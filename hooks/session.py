@@ -10,13 +10,14 @@ up to date. BOARD_NUDGE=0 turns that off.
 
     session.py FILE.jsonl      print what would be sent for one record, send nothing
 """
-import json, os, re, sys, time, urllib.request
+import json, os, re, subprocess, sys, time, urllib.request
 from datetime import datetime
 
 BOARD = os.environ.get("BOARD_URL", "http://127.0.0.1:8790")
 CACHE = os.path.expanduser("~/Library/Caches/agent-board/sessions")
 TASK_IN_ADDRESS = re.compile(r"/api/tasks/([A-Za-z0-9][A-Za-z0-9-]*)")
 TASK_NAMED = re.compile(r"\b(r\d+-[A-Za-z0-9][A-Za-z0-9-]*[A-Za-z0-9]|[A-Z][A-Z0-9]{0,5}-[A-Za-z][A-Za-z0-9-]*[A-Za-z0-9])\b")
+MAIL_NAME = re.compile(r"\bpost\b[^|;&\n]{0,80}?--as[ =]([A-Za-z0-9][A-Za-z0-9/@_.-]*)")
 TASK_IN_ANSWER = re.compile(r'"id"\s*:\s*"(r\d+-[A-Za-z0-9-]+)"')
 NUDGE_EVERY = 6 * 3600
 FIELDS = ("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "cacheWrite1hTokens")
@@ -93,6 +94,11 @@ def read(path, state):
             for b in blocks:
                 if b.get("type") == "tool_use":
                     text = json.dumps(b.get("input"))
+                    if b.get("name") == "Bash" and "--as" in text:
+                        # The name it sends mail under: the one it uses most, never a placeholder from a manual.
+                        for name in MAIL_NAME.findall(text):
+                            if name not in ("NAME", "ADDRESS", "me", "ME"):
+                                state.setdefault("mails", {})[name] = state.get("mails", {}).get(name, 0) + 1
                     # Only a command that changes a task counts. Reading one, or searching for its name, is not working on it.
                     if b.get("name") != "Bash" or "/api/tasks/" not in text or "curl" not in text or not re.search(r"PATCH|/claim|/usage", text):
                         continue
@@ -137,7 +143,22 @@ def report(path, ident, parent="", ended=False, save=True):
     return state, {"id": ident, "project": project, "parent": parent, "transcript": path, "uses": uses,
                    "contextTokens": state["context"], "tasks": state["tasks"], "activeAt": state["activeAt"], "ended": ended,
                    "baseTokens": state.get("base", 0), "brief": state.get("brief", ""), "named": state.get("named", []) if parent else [],
-                   "calls": state.get("calls", 0), "startedAt": state.get("started", 0)}
+                   "calls": state.get("calls", 0), "startedAt": state.get("started", 0),
+                   "mail": max(state.get("mails", {"": 0}).items(), key=lambda kv: kv[1])[0] if not parent else ""}
+
+
+def claude_pid():
+    """The Claude Code process this hook was started by, or 0. The board types to a session only while that process is there."""
+    pid = os.getppid()
+    for _ in range(5):
+        out = subprocess.run(["/bin/ps", "-o", "ppid=,command=", "-p", str(pid)], capture_output=True, text=True, timeout=3).stdout.strip()
+        if not out:
+            return 0
+        parent, command = out.split(None, 1)
+        if os.path.basename(command.split()[0]) == "claude":
+            return pid
+        pid = int(parent)
+    return 0
 
 
 def board(method, path, body=None):
@@ -180,6 +201,11 @@ def main():
     state, sent = report(path, session, ended=event == "SessionEnd")
     if not sent["uses"] and not sent["tasks"]:
         return
+    # Where this session can be reached: its terminal pane, if it has one, and the folder it works in.
+    pane = os.environ.get("REX_BLOCK", "")
+    if re.fullmatch(r"block:[0-9a-f-]{36}", pane) and event != "SessionEnd":
+        sent["rex"], sent["pid"] = pane, claude_pid()
+    sent["cwd"] = str(said.get("cwd") or "")[:500]
     board("PUT", "/api/sessions/" + session, sent)
     if event != "Stop" or said.get("stop_hook_active") or os.environ.get("BOARD_NUDGE") == "0":
         return

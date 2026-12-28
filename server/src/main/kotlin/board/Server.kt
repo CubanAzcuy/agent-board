@@ -55,6 +55,10 @@ fun Application.board(store: Store, checks: ApiChecks, token: String?) {
             }
             get("/tasks/{id}/agents") { call.respond(store.agents(store.taskId(call.id()))) }
             post("/sessions/{id}/notes") { call.respond(HttpStatusCode.Created, store.addNote(call.id(), call.body())) }
+            // These three reach into the terminal the sessions run in. They work only for a pane where Claude Code is still running.
+            post("/sessions/{id}/type") { val n = call.body<NewNote>(); call.respond(HttpStatusCode.Created, withContext(Dispatchers.IO) { store.typeTo(call.id(), n) }) }
+            get("/sessions/{id}/screen") { val se = store.session(call.id()); call.respondText(withContext(Dispatchers.IO) { Rex.screen(se) }) }
+            post("/sessions/{id}/open") { withContext(Dispatchers.IO) { store.openInRex(call.id()) }; call.respond(HttpStatusCode.NoContent) }
             post("/sessions/{id}/notes/take") { call.respond(store.takeNotes(call.id())) }
             get("/sessions/{id}/tail") { call.respondText(withContext(Dispatchers.IO) { store.tail(call.id()) }) }
             get("/sessions/{id}/notices") { call.respond(store.notices(call.id(), call.request.queryParameters["after"]?.toIntOrNull() ?: 120)) }
