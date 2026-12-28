@@ -1,0 +1,10 @@
+#!/bin/sh
+# Starts the agent board and opens it in your browser. Usage: ./board [desktop]
+#   ./board           website at http://127.0.0.1:8790
+#   ./board desktop   the desktop app (the website has to be running)
+cd "$(dirname "$0")" || exit 1
+[ "$1" = desktop ] && exec ./gradlew -q :app:run
+./gradlew -q :server:installDist || exit 1
+PORT="${PORT:-8790}"; export PORT
+(sleep 2; open "http://127.0.0.1:$PORT") &
+exec server/build/install/server/bin/server

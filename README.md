@@ -1,0 +1,176 @@
+# Agent board
+
+See what your AI agents are doing on this computer: which tasks exist, who is on each one, what it has cost, what is waiting for you, and what has gone quiet. Agents fill it in through an HTTP API. You watch and answer on a web page.
+
+| Where | What |
+|---|---|
+| `http://127.0.0.1:8790` | the board page |
+| `http://127.0.0.1:8790/api` | the guide agents read: every call they can make |
+| `data/board.json` | all runs and tasks, one file |
+| `docs/task-states.md` | the rules a task follows, drawn by the tests |
+
+## Start it
+
+    ./board            # builds, starts the board and opens the page
+    ./board desktop    # the desktop app; the board has to be running
+
+To keep it running without a terminal, see [Running it all the time](#running-it-all-the-time).
+
+Make a run on the page, press **More → Copy prompt for** the run, and paste it into Claude Code. The agent does the rest through the API.
+
+## Words
+
+- **Run**: one piece of work with a goal, like "Port the app to Android". It has a short code, like `SMA`.
+- **Task**: one job inside a run, like `SMA-nav-bars`. It is queued, running, waiting for you (review), done, failed or cancelled.
+- **Session**: one Claude Code conversation. The **main session** talks to you; a **helper** (subagent) is started by a session for one job.
+
+## What the page shows
+
+- **Columns**: To do, In progress, Needs you, Done. Click a card for everything about the task.
+- **Needs you**: the agent asked one question. Answer it in the task, with a ready-made answer or your own words.
+- **Top buttons**: one per run. Pick one, several or all. **Finished** lists runs that are complete, and runs you put away.
+- **Bottom bar**: progress, time left, cost, how many are running, and warnings (see below).
+- **More**: new run, the APIs agents can use, and per run: copy its prompt, stop it, put it away, delete it.
+
+### A task's words for "is anybody working on this?"
+
+| The card says | It means |
+|---|---|
+| Running | the agent reported in the last 10 minutes |
+| No report for 25m | no report, but its session is busy: it is alive and forgot to say so |
+| Checked: working, no report for 2h | after 30 minutes the board looked at the session itself: it is at work |
+| Checked: not working for 45m | the session has done nothing for that long. It can still be reached |
+| Quiet for 15m | no report, and nothing is known yet about its session |
+| Agent gone | its session has closed |
+| **Stranded** | nobody is left who can carry on. Put it back in To do, or cancel it |
+
+### Warnings in the bottom bar
+
+- **Stopped**: somebody pulled the cord on this run (see [Stopping a run](#stopping-a-run)).
+- **Stalled**: work is left that does not wait for you, and no agent has done anything for 30 minutes.
+- **Stranded**: how many running tasks have no agent left.
+- **Not getting through**: the queue to an agent is not working. Either a note you wrote has not been picked up for 15 minutes (it says whether the agent is idle, closed, or working with its hook off), or a session is working but its hook has been silent for over 2 hours, so its cost, context and notes are out of date. Restarting that session turns its hook on.
+
+### Inside a task
+
+- **The work**: the write-up, files (Open shows the file and what changed since the last commit), links and pictures.
+- **Activity**: the newest log lines first.
+- **Agents on this task**: the main session and each helper whose job names the task. For each one:
+  - the context it **began with** and what it **carries now**, in tokens. "Large" means 250,000 or more: every turn rereads it.
+  - what it was told (a helper's whole job, or how the session began)
+  - **What is it doing?** shows the last things it said and did
+  - **Write to this agent**: leave a note for a main session. It gets the note when it next finishes a step
+- **Facts** on the right: agent, model, time, cost, session, and the buttons to queue again, put back or cancel.
+
+## How the numbers work
+
+- **Can start**: every task it waits for is done, every API it needs passes its check, and the run is not stopped. A command check means installed, not signed in.
+- **Time left**: what the agent said, else its pace so far, else the estimate. "At least" means some tasks have no estimate.
+- **Cost on a task**: only what an agent reported for that task. Nothing reported shows as "not reported", never $0.
+- **Cost of a session**: measured from the session's own record, at Claude API list prices (`shared/.../Pricing.kt`). It covers everything that session did, which may be more than one task. Claude plans are not billed this way, so read it as "what this would cost on the API".
+- **Cache prices**: reading the cache costs a fraction of input. Writing it costs 1.25 times input for the 5-minute cache and 2 times for the 1-hour cache, which is what Claude Code mostly uses.
+
+## Rules the board enforces
+
+The full chart is in `docs/task-states.md`. The ones that matter day to day:
+
+- **One agent per task.** A claim works only on a queued task, so two agents can't both start it.
+- **Done needs the work.** "Done" is refused unless a result, file, link or picture is attached. You can still mark a task done yourself, and your yes to a review counts.
+- **A review needs a question.** One clear question, with ready-made answers if possible.
+- **Whoever did the work can't review it.** A task can name the task it reviews (`reviews`). The agent name that did the work can't claim it, and a review done by the same session is marked "not a second pair of eyes".
+- **A stopped run starts nothing.**
+
+## Stopping a run
+
+When going on would pile work on something broken, anybody can stop the run: an agent through the API with a reason, or you with **More → Stop**. Then:
+
+- no task in that run can start, and queued tasks show "Blocked" with the reason
+- every session working in it is told once to finish or park what it holds
+- running work is not killed
+- only you let it go on: **More → Let it go on**
+
+A run can also carry a **decided against** list (`notDoing`): what you rejected, so no agent builds it anyway.
+
+## The session hook
+
+`hooks/session.py` is what makes the board know about sessions. Claude Code runs it when a session finishes a step, when a helper stops, before a compact and when a session ends. It reads the session's own record and tells the board:
+
+- real token counts and cost, never counted twice
+- the context it began with and carries now
+- which tasks it changed, and which tasks a helper's job names
+
+When a session finishes a step it also hands over what is waiting for it:
+
+- a note you wrote to it on the page
+- "this run was stopped"
+- "these tasks of yours have had no report for hours: bring them up to date" (at most every 6 hours)
+- "your helper stopped and its task is still running"
+
+Turn it on by adding this to `~/.claude/settings.json` under `"hooks"`, for each of `Stop`, `SubagentStop`, `PreCompact` and `SessionEnd`:
+
+    [{"hooks": [{"type": "command", "timeout": 10,
+      "command": "/usr/bin/python3 ~/Documents/git/agent-board/hooks/session.py 2>/dev/null || true"}]}]
+
+- `BOARD_NUDGE=0` keeps the reporting and turns the messages to sessions off.
+- It keeps its place in each record in `~/Library/Caches/agent-board/sessions/`. Delete that folder after changing what the hook measures.
+- It never breaks a session: any problem ends quietly, and the board being down costs two seconds.
+
+Two limits to know:
+
+- A session only hears from the board when it finishes a step. An idle session hears nothing until it next works.
+- A note from the page is delivered as a request. The board can't prove who typed it, so agents are told not to treat it as approval for anything risky.
+
+## Handing a run over
+
+`GET /api/runs/RUN/handoff` writes the run up in Markdown from what is on the board: the goal, what was decided against, where it stands, your open questions, running and stranded work, what was done with what is attached, files, and cost.
+
+**More → Put away** takes a finished run off the board. It is written whole to `data/archive/RUN.json` with its handoff beside it, stays listed under **Finished**, and one click brings it back unchanged. This keeps the board small.
+
+## Several runs at once
+
+Each workflow is its own run. Agents only touch the run they were given or made. The API accepts `SMA` and `SMA-nav-bars` wherever it accepts `r3` and `r3-nav-bars`.
+
+A task can say which part of the project it belongs to (`area`, like Android). The bar above the columns shows how far each area is. **Sort** changes the order of the cards.
+
+## Running it all the time
+
+`./board` rebuilds and runs in your terminal. To keep a build running on its own:
+
+    ./gradlew :server:distTar
+    mkdir -p live && tar xf server/build/distributions/server.tar -C live
+    PORT=8790 nohup live/server/bin/server >> data/server.log 2>&1 &
+    nohup live/keepalive.sh >/dev/null 2>&1 &
+
+- `live/keepalive.sh` starts the board and the mail page again if one has stopped. It never stops anything.
+- Start these from a terminal, not from launchd: macOS does not let a launchd job into `~/Documents`.
+- Don't run `./board` while this copy is up. They use the same port.
+- To put a new build in: build, copy `data/board.json` somewhere, stop the running server, unpack over `live/server`, start it again. Rehearse on a copy of the data with another `PORT` and `BOARD_DATA` first.
+- Memory is capped at 160 MB of Java heap in `server/build.gradle.kts`.
+
+## Reaching it from another device
+
+The board answers on this computer only. Two ways to reach it from elsewhere:
+
+- **On your own network or VPN**: `live/remote.py ADDRESS` listens on `ADDRESS:8792` (board) and `ADDRESS:8793` (mail page) and asks for the token in `live/remote.token`. Open `http://ADDRESS:8792/?token=TOKEN` once; a cookie then keeps you in for 30 days. It is plain HTTP, so never put it on the internet. Files on the computer can't be read through it.
+- **On the internet**: set `HOST=0.0.0.0` and a long random `BOARD_TOKEN`, put HTTPS in front, and visit `https://your-site/#token=YOUR_TOKEN`.
+
+## Code
+
+| Folder | What |
+|---|---|
+| `shared` | models, prices, what can start, time left (JVM and WebAssembly) |
+| `app` | the page and the desktop app, in Compose Multiplatform |
+| `server` | the API in Ktor. It also serves the page |
+| `hooks` | the Claude Code session hook |
+| `live` | scripts for a copy that runs all the time. Builds, tokens and backups in it are not in Git |
+| `docs` | the task chart the tests draw |
+
+## Tests
+
+    ./gradlew :server:test :shared:jvmTest
+
+- `ServerTest`: the API, one behaviour per test.
+- `RulesTest`: every status step from every status, then 8,000 random steps with the promises in `docs/task-states.md` checked after each. It also draws that file: after changing the rules, copy `server/build/task-states.md` to `docs/`.
+- `StrandedTest`: who can still carry on with a silent task, with a clock moved by hand.
+
+The mail between sessions is a separate tool: `~/Documents/git/agent-post`.

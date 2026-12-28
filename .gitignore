@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+build/
+.idea/
+# Your runs and tasks, the pictures agents attach, and backups: yours, not the project's.
+data/
+# A copy that runs all the time: the build, the door's token and source backups stay on this computer.
+live/server/
+live/server.old/
+live/server.new/
+live/remote.token
+live/*.tgz
+__pycache__/

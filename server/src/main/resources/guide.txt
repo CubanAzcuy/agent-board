@@ -1,0 +1,98 @@
+AGENT BOARD - how an orchestrator uses this API
+Base URL: {{base}}
+Send JSON with the header Content-Type: application/json. If the board has a token, also send Authorization: Bearer <token>.
+Errors come back as {"error": "..."}. Unknown fields are rejected.
+
+1. Look around
+   GET /api/board              everything: runs, tasks, which APIs work right now
+   GET /api/board?since=V      V is "version" from the last answer. 204 with no body means nothing changed, so asking often is cheap
+   GET /api/runs/RUN           one run
+   GET /api/runs/RUN/ready     tasks in that run that can start now, the one to take next first
+   POST /api/runs/RUN/archive  put a finished run away: off the board, kept in data/archive with its handoff. POST /api/archive/RUN/restore brings it back
+   GET /api/runs/RUN/handoff   the run written up in Markdown for whoever takes it over: goal, state, open questions, work done, files, cost
+
+   Joining work that is already going on
+   Find your run in /api/board by its code (like MC) or name. If the user gave you none, make your own.
+   Other runs belong to other agents. Don't change, claim or delete their tasks, and don't delete their run.
+   maxParallel counts one run only. If other runs have tasks running, the computer is shared, so start fewer at once.
+   Before editing a shared project, look at what running tasks in other runs are working on (title, info, files, log).
+   If you need the same files, use your own copy of the project (a git worktree) or ask the user with status review.
+
+2. Plan
+   POST /api/runs              {"name","goal","budgetUsd","maxParallel"}   returns the run with its id and its code
+   Each workflow has its own run. Several can go on at once: only touch the run you were given or made.
+   Give the run a clear name that says what it does. The user sees it, with the code, on a filter button.
+   code   a short id like MC, made from the name, or send your own "code". Tasks are then MC-T19.
+          Use MC-T19 when you talk to the user. Every RUN and ID below also accepts MC and MC-T19.
+   PATCH /api/runs/RUN         any of {"name","goal","code","notDoing"}
+   notDoing   what was decided against, in a few lines. Read it in the run before you build: never build what it names.
+   POST /api/runs/RUN/tasks    {"tasks":[{"key":"research","title":"...","info":"what the agent needs to know",
+                                "needs":["claude-code"],"deps":[],"agent":"researcher","model":"claude-opus-5-6","estimateMin":10,"priority":"normal","area":"Android","reviews":""}]}
+   key    short name, letters numbers and dashes, unique in the run
+   needs  ids of the APIs the task uses (at least one, see "apis" in /api/board)
+   deps   keys of tasks that must be done first
+   area   the part of the project, like Android, Linux or Docs: a short name, the same for every task in it. The board shows how far
+          each area is and lets the user filter and sort by it. Leave it out if the run has only one part.
+   reviews  key of the task whose work this task checks. Add one for work that matters, and give it to a fresh agent:
+          the board refuses a claim by the agent name that did the work (409), and marks a review done by the same session.
+   priority  high, normal (if you leave it out) or low. Use high only for what the user wants first or what holds up the rest
+
+3. Build
+   GET  /api/runs/RUN/ready    tasks that can be built right now, in the order to take them
+   Ask for this list again each time you are free, and claim the FIRST task on it. The user sees the same order on the board and
+   changes priorities while you work. If you have to skip one, say why in its log.
+   A task that a more important one is waiting for moves up by itself. In /api/board, "order" is the place in line (1 is next).
+   If the user set a priority, don't change it back.
+   POST /api/tasks/ID/claim    {"agent","model"}   starts it. 409 means it is not buildable or somebody else has it
+   PATCH /api/tasks/ID         any of {"status","progress":0-100,"etaMin","estimateMin","info","agent","model","log","ask","options","files","result","links","priority","area","title"}
+   status is one of queued, running, review, done, failed, cancelled.
+   Report as it happens: claim before the work starts and mark done when it ends. Never fill in a batch of tasks afterwards.
+   Send progress and etaMin at least every few minutes. A running task goes "quiet" after 10 minutes with no update.
+   Set status back to queued to retry a task.
+
+   Showing your work (do this before done or review, so the user can check it):
+   files   [{"path":"/full/path/File.kt","line":42,"note":"why to look at it"}]   the user can read these on the board
+   result  the work or a summary, in Markdown (headings, lists, tables, ```kotlin or ```diff blocks are drawn nicely): what changed, which files, how it was tested, or the whole document
+   links   [{"label":"Pull request","url":"https://..."}]   web links only
+   PUT /api/tasks/ID/images/NAME.png    curl -T shot.png URL   screenshots, png jpg or webp, under 10 MB
+
+   Done needs the work: "done" is refused (400) unless result, files, links or a picture are on the task or in the same request.
+
+   Stop the run when going on would pile work on something broken: a failing base that other tasks build on, tests that
+   can't be trusted, two agents changing the same thing, a plan that turned out wrong.
+   POST /api/runs/RUN/stop     {"reason":"what is wrong and what you saw","by":"your name"}
+   While a run is stopped no task in it can start (409), and every session working in it is told. Finish or park what you
+   are doing, report it on your task, and start nothing new. Only the user lets the run go on (POST /api/runs/RUN/resume).
+   A question about one task is still status review. Stopping is for a problem with the run.
+
+   When you are stuck or need the user: don't guess and don't stop silently. Set status review with
+   ask      one clear question in plain words, with the background needed to answer it and what you would pick
+   options  2 to 4 short ready-made answers, like ["Yes, do it","No, leave it"]. They can also type their own
+   files    the exact files and lines to look at, each with a note
+   result   what you tried and what happened
+   Only use review when there is something to answer or check. Then read GET /api/runs/RUN every minute or so.
+   Their answer is a log line starting with "You:", and the status changes to running (carry on) or done (approved).
+
+4. Cost
+   POST /api/tasks/ID/usage    {"model","inputTokens","outputTokens","cacheReadTokens","cacheWriteTokens","cacheWrite1hTokens"} or {"costUsd"}
+   cacheWriteTokens is what went into the 5-minute cache, cacheWrite1hTokens what went into the 1-hour cache, which costs more.
+   Amounts are added to the task's totals. Send one per model call, because some prices depend on prompt size.
+   Only report real numbers. If you don't have them, send nothing and the board says "not reported".
+   Stop and ask the user before going over budgetUsd.
+
+   Sessions report themselves: on a computer with the board's hook (hooks/session.py) every Claude Code session sends its real
+   token counts, its context size and the tasks it touched, so the board shows them without you doing anything.
+   PUT /api/sessions/ID        {"id","project","parent","transcript","uses":[one usage per model],"contextTokens","tasks":{"TASK":time},"activeAt","ended"}
+                               the whole session each time: it replaces the last report, so nothing is counted twice
+   GET /api/tasks/ID/agents    who worked on a task: its session and the subagents whose job names it, each with the context it began
+                               with and carries now, its brief, and where its record is
+   POST /api/sessions/ID/notes {"text","task"}   the user writes to a session from the board. Its hook hands it over when the session next pauses
+   GET /api/sessions/ID/tail   the last things that session said and did, as text
+   Name the task id (like r3-nav-bars) in a subagent's prompt, so the board can show the subagent on that task.
+   GET /api/sessions/ID/notices  what you should know: {"quiet": your running tasks with no report for 2 hours, "stopped": runs you work in that were stopped}
+
+5. APIs
+   POST /api/apis              {"id","name","kind","target","contains","available","note"}   add or replace one
+   kind is command (target is a program name), url (target must answer 2xx, and include "contains" if set),
+   env (target is a variable name, only its presence is checked) or manual (uses "available").
+   DELETE /api/apis/ID

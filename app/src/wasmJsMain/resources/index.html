@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent board</title>
+<style>
+:root{color-scheme:light dark}
+html,body,#app{margin:0;height:100%;overflow:hidden}
+body{background:light-dark(#f3f5f7,#0b1726);color:light-dark(#10223a,#e8f1f8);font:16px system-ui,sans-serif}
+#loading{position:fixed;inset:0;display:grid;place-items:center}
+</style>
+</head>
+<body>
+<div id="loading">Loading the board...</div>
+<div id="app"></div>
+<script src="board.js"></script>
+</body>
+</html>
