@@ -171,6 +171,7 @@ The rules are in `docs/leases.tla`, and `LeaseTest` checks them with random step
     nohup live/keepalive.sh >/dev/null 2>&1 &
 
 - `live/keepalive.sh` starts the board, the mail page and the door again if one has stopped. It never stops anything. The door is started on the address in `live/door.address`.
+- If `live/push.topic` holds a topic name, each new problem is also pushed to your phone through ntfy.sh (subscribe to that topic in the ntfy app). The push says only what kind of thing happened; names of runs, tasks, agents and files never leave this computer. Delete the file to turn pushes off.
 - Every five minutes it runs `hooks/alert.py`, which writes to the `robert` inbox once for each new stalled run, stranded task, thing not getting through, or agent that stopped checking mail.
 - Start these from a terminal, not from launchd: macOS does not let a launchd job into `~/Documents`.
 - Don't run `./board` while this copy is up. They use the same port.

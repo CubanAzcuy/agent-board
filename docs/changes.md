@@ -6,11 +6,9 @@ Add a line here when something new comes up; move it when it is done.
 ## Still to do: you asked for these
 
 - Swift version of the board: the page half is done (the plain board below needs no Kotlin). The server half, rewriting the board's rules in Swift, is not started
-- A message that reaches your phone by itself when something goes wrong. Today it is written to your inbox, which you have to open
 
 ## Still to do: suggested
 
-- Turn on the lease hook in Claude Code's settings (built and tried, waiting for your yes)
 - Check the newest pages on a phone: the home page, the Agents list, the agent card buttons, the mail's new buttons
 
 ## Closed without a change
@@ -78,6 +76,8 @@ Add a line here when something new comes up; move it when it is done.
 
 - Every five minutes the watchdog looks for a stalled run, a stranded task, something not getting through, or an agent that stopped checking mail, and writes to your inbox once for each
 - The home page shows unread mail for you under "Needs you"
+- A push to your phone through ntfy for each new problem. It says only what kind of thing happened, never a name
+- The lease check is on for every session
 
 ## Done: getting in and staying up
 

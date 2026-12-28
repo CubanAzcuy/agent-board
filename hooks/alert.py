@@ -12,6 +12,27 @@ MAIL = os.environ.get("POST_URL", "http://127.0.0.1:8791")
 POST = os.path.expanduser("~/Documents/git/agent-post/post")
 KEPT = os.environ.get("ALERT_KEPT") or os.path.expanduser("~/Library/Caches/agent-board/alerts.json")
 OWNER = "robert"
+# A push to the owner's phone goes through ntfy.sh, an outside service, to a topic only the owner knows (live/push.topic).
+# It says only what kind of thing happened, never a name of a run, task, agent or file: those stay on this computer.
+TOPIC = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "live", "push.topic")
+KINDS = {"stalled": "a run has stalled", "stranded": "a task is stranded", "problem": "something is not getting through", "silent": "an agent stopped checking its mail"}
+
+
+def push(keys):
+    """One push for everything new. Nothing happens when there is no topic file, or the service can't be reached."""
+    try:
+        with open(TOPIC) as f:
+            topic = f.read().strip()
+    except OSError:
+        return
+    kinds = sorted({KINDS.get(k.split(" ")[0], "something needs a look") for k in keys})
+    if not topic or not kinds:
+        return
+    text = "Agent board: " + "; ".join(kinds) + ". Open your home page for the details."
+    try:
+        urllib.request.urlopen(urllib.request.Request("https://ntfy.sh/" + topic, data=text.encode(), headers={"Title": "Agent board", "Tags": "warning"}), timeout=10).read()
+    except (OSError, ValueError):
+        pass
 
 
 def asked(url):
@@ -62,6 +83,8 @@ def main():
             print(subject, "|", body)
         else:
             subprocess.run([POST, "--as", "board", "send", OWNER, subject[:200], body, "-k", "note", "--new"], capture_output=True, timeout=10)
+    if new and not dry:
+        push(new[:8])
     if not dry:
         os.makedirs(os.path.dirname(KEPT), exist_ok=True)
         # Only what was said and still lasts is kept: what was held back this round is said in the next.
