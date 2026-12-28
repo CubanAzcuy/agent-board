@@ -192,7 +192,7 @@ The rules are in `docs/leases.tla`, and `LeaseTest` checks them with random step
 - `BOARD_RES` names the folder with `guide.txt` and `web/` (the Kotlin build keeps them inside its jar). `HOST`, `PORT`, `BOARD_DATA` and `BOARD_TOKEN` mean the same as for the Kotlin one
 - It does not compress its answers. The door (`live/remote.py`) does that for whatever arrives unpacked, so the phone gets the same sizes
 - What differs: how a broken request body is described (both answer 400, each in its language's own words). Nothing else is known to
-- It has been built and run on macOS only. The code keeps to Foundation and plain sockets so that Linux and Windows can build it, but nobody has tried
+- It builds and runs on macOS and on Linux (Ubuntu 26.04, arm64, Swift 6.4.4): there the comparison below gave the same answers as on the Mac. The terminal calls need Rex, so on a computer without it they answer 409. Windows would need the socket code in `Http.swift` written for Winsock; that is not done
 - **Any change to the rules goes into both** (`server/.../Store.kt` and `swift/Sources/board/Store.swift`, and likewise `Planner`, `Model`, `Handoff`), and then `swift/compare.py` has to say they agree. See Tests
 
 ## Reaching it from another device
@@ -234,6 +234,6 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
 
     python3 swift/compare.py http://127.0.0.1:8798 http://127.0.0.1:8797
 
-It sends about 1,100 requests to both: everything on the board as it is, one run from start to end with every refusal on the way, sessions, notes, leases, small jobs, APIs, archive and restore, then four runs of random steps. Every status code and every answer must be the same, times aside. It never types into a terminal or opens a window: those calls are only tried on sessions that do not exist.
+It sends about 1,100 requests to both: everything on the board as it is, one run from start to end with every refusal on the way, sessions, notes, leases, small jobs, APIs, archive and restore, then four runs of random steps. Every status code and every answer must be the same, times aside. It never types into a terminal or opens a window: those calls are only tried on sessions that do not exist. `TIME_SLACK_MS` says how far apart the two clocks may be, for a board on another machine.
 
 The mail between sessions is a separate tool: `~/Documents/git/agent-post`.

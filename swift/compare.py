@@ -7,8 +7,9 @@ Start both on spare ports, each with its own copy of the same board.json: the re
 Times differ between two servers by a few milliseconds, so a time counts as equal to any other time, and a number
 of minutes as equal within a twentieth.
 """
-import json, re, sys, urllib.request, urllib.error
+import json, os, re, sys, urllib.request, urllib.error
 
+SLACK = int(os.environ.get("TIME_SLACK_MS", "120000"))      # how far the two clocks may be apart
 A, B = sys.argv[1].rstrip("/"), sys.argv[2].rstrip("/")
 bad = 0
 done = 0
@@ -50,7 +51,7 @@ def differ(a, b, at=""):
         return None if a is b else f"{at}: {a!r} against {b!r}"
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         if a > 1.6e12 and b > 1.6e12:
-            return None if abs(a - b) < 120_000 else f"{at}: times {a} against {b}"
+            return None if abs(a - b) < SLACK else f"{at}: times {a} against {b}"
         return None if abs(a - b) <= 0.05 else f"{at}: {a!r} against {b!r}"
     return None if a == b else f"{at}: {str(a)[:120]!r} against {str(b)[:120]!r}"
 
@@ -216,7 +217,7 @@ same("GET", f"/api/runs/{rid}")
 same("POST", f"/api/runs/{rc}/resume")
 same("PATCH", f"/api/runs/{rc}", {"name": " Renamed ", "goal": "g", "code": "zq9", "notDoing": "n"})
 rc = "ZQ9"
-same("PATCH", f"/api/runs/{rc}", {"code": runs[0]["code"]})
+same("PATCH", f"/api/runs/{rc}", {"code": runs[0]["code"] if runs else "JOBS"})
 same("PATCH", f"/api/runs/{rc}", {"name": ""})
 
 # ---- sessions, notes, leases, jobs

@@ -9,7 +9,7 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Still to do: suggested
 
-- Build the Swift board on Linux or Windows once: it is written to allow it, and nobody has tried
+- Swift board on Windows: the socket code would have to be written for Winsock. Say if you want it
 - Run `docs/leases.tla` through TLC: the model is written, the checker is not installed
 - Look at the full (canvas) board's Agents window on a real screen: a headless browser cannot draw that page, so it is the one thing nobody has seen
 
@@ -110,6 +110,10 @@ Add a line here when something new comes up; move it when it is done.
 - It runs the live board since 2026-12-28. `live/engine` picks the server; the watchdog falls back to the Kotlin one if the Swift one does not answer (tried: Kotlin took over in 53 s, Swift was back in 27 s)
 - The door now compresses what the inner server did not, so the phone gets the board in 223 KB instead of 992 KB
 - An agent's tasks in `/api/agents` come in a fixed order (they came in the order of the file)
+
+## Done: the Swift board on Linux (2026-12-28)
+
+- Built without a change in the Ubuntu machine of SwiftVM, then compared with the Kotlin board on the Mac, both starting empty: 597 requests, one difference, and that is the text of `/etc/hosts`, a different file on each machine
 
 ## Done: checks on the Swift board and at phone size (2026-12-28)
 
