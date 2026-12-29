@@ -148,6 +148,14 @@ Add a line here when something new comes up; move it when it is done.
 - Claude Code's hooks call `hooks/run`, which starts the Swift program and falls back to the Python script when there is no Swift build
 - The Python scripts and the Kotlin server stay as fall-backs. Not Swift: the pages, the full board's page (Kotlin for the browser), and a few launchers of about five lines
 
+## Done: roles in the mailbox (2026-12-29)
+
+- An inbox can hold a role (`post join ROLE`). A `ready` for a commit comes only from `code`, a `result` only from another role, and `post status COMMIT` says where each required role stands: waiting, passed, failed or stale
+- A project's `post-roles.json` says which paths each role may change, and `post roles --hook` makes git refuse a commit outside the committing session's role. Tried with a real `git commit`, which was refused and then let through once the file outside the role was taken out
+- The mail page shows a table of commits and their roles
+- Each role's instructions are in `agent-post/roles/`. `agent-post/ROLES.md` says what is built and what was chosen where a question was still open
+- 41 tests pass on macOS and Linux. Not built: the planner as a program, and a protected branch the sessions cannot write to
+
 ## Done: the watchdog, the comparison and the mailbox's tests in Swift (2026-12-29)
 
 - The watchdog is `board keepalive`. `live/keepalive.sh` starts it, and keeps its shell loop for when there is no Swift build. Tried on stand-in folders and spare ports: it started the board, the mail page and the door, brought a stopped board back, left all three running when it was stopped itself, and put the Kotlin board, the Python mail page and the Python door in place of Swift ones that never answered. It is the live watchdog
