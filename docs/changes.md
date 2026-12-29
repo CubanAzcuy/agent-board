@@ -115,6 +115,12 @@ Add a line here when something new comes up; move it when it is done.
 
 - Built without a change in the Ubuntu machine of SwiftVM, then compared with the Kotlin board on the Mac, both starting empty: 597 requests, one difference, and that is the text of `/etc/hosts`, a different file on each machine
 
+## Done: stop everything (2026-12-28)
+
+- A **Stop everything** panel on the home page and the plain board: stop all runs at once so nothing new starts, or also interrupt every agent's terminal, and let everything go on again
+- In both servers, compared on 1,172 requests with no difference. The interrupt was tried on a throwaway pane through both servers, never on a real agent
+- Not on the full (canvas) board yet: there it is still More → Stop, one run at a time
+
 ## Done: the door in Swift (2026-12-28)
 
 - `board door` does what `live/remote.py` does: password and authenticator code, 30 days signed in, lock-out after wrong tries, files refused, the home page, packing answers

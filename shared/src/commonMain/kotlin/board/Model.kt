@@ -103,6 +103,10 @@ data class Run(
 )
 
 @Serializable data class StopRun(val reason: String, val by: String = "")
+/** Stops every run with open work. With [hard], every agent's terminal is also interrupted and told. */
+@Serializable data class StopAll(val reason: String, val by: String = "", val hard: Boolean = false)
+/** [runs]: the codes of the runs it changed. [interrupted] and [missed]: sessions whose terminal was, or could not be, interrupted. */
+@Serializable data class StoppedAll(val runs: List<String>, val interrupted: List<String> = emptyList(), val missed: List<String> = emptyList())
 @Serializable data class StoppedRun(val run: String, val name: String, val reason: String, val by: String, val at: Long)
 /** What a session should be told when it next pauses. */
 @Serializable data class Notices(val quiet: List<QuietTask> = emptyList(), val stopped: List<StoppedRun> = emptyList())

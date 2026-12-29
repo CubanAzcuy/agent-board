@@ -22,3 +22,5 @@ live/engine
 swift/.build/
 tools/
 live/door-engine
+live/res.old/
+live/res.new/

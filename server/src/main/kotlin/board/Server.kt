@@ -76,6 +76,8 @@ fun Application.board(store: Store, checks: ApiChecks, token: String?) {
                 call.respond(store.putSession(call.id(), call.body()))
             }
             post("/runs") { call.respond(HttpStatusCode.Created, store.addRun(call.body())) }
+            post("/stop") { val stop = call.body<StopAll>(); call.respond(withContext(Dispatchers.IO) { store.stopAll(stop) }) }
+            post("/resume") { call.respond(store.resumeAll()) }
             post("/example") { call.respond(HttpStatusCode.Created, store.addExample()) }
             get("/runs/{id}") { call.respond(runView(store.runId(call.id()))) }
             get("/runs/{id}/handoff") {

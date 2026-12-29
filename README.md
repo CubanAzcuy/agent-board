@@ -94,6 +94,16 @@ When going on would pile work on something broken, anybody can stop the run: an 
 - running work is not killed
 - only you let it go on: **More → Let it go on**
 
+### Stopping everything
+
+The home page and the plain board have a **Stop everything** panel, for when you do not want to pick runs one by one. It asks why, then offers:
+
+- **Stop: nothing new starts**: every run with open work is stopped as above, with the one reason. Running work finishes. The call is `POST /api/stop {"reason","by"}`
+- **Stop and interrupt every agent** (press twice): the same, and the board also presses Escape in every agent's terminal, which interrupts what it is doing, and types why and that it should wait for you. The call adds `"hard":true`. It reaches the main sessions that run in a Rex pane; helpers stop with the session that started them. Nothing is undone: a change half made stays half made
+- **Let everything go on** (`POST /api/resume`): releases the runs stopped this way. A run that was stopped by itself stays stopped
+
+The answer lists the runs it stopped and, for the hard stop, the sessions it interrupted and the ones it could not reach.
+
 A run can also carry a **decided against** list (`notDoing`): what you rejected, so no agent builds it anyway.
 
 ## The session hook

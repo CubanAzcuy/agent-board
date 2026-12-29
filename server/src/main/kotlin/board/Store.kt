@@ -32,6 +32,9 @@ val defaultApis = listOf(
 )
 
 /** All state, kept in memory and saved to one JSON file after each change. */
+/** How the reason of a run begins when everything was stopped at once: that is how letting everything go on finds them. */
+const val EVERYTHING = "Everything stopped: "
+
 class Store(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
     // A damaged file stops startup here, so it is never overwritten with an empty board.
     private var state: State = if (file.exists()) withCodes(boardJson.decodeFromString(file.readText())) else State()
@@ -188,6 +191,36 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
         if (old.stopped.isNotEmpty()) throw Problem(409, "The run is already stopped: ${old.stopped}")
         val new = old.copy(stopped = stop.reason.trim().take(1000), stoppedBy = stop.by.trim().take(80), stoppedAt = clock())
         s.copy(runs = s.runs.map { if (it.id == id) new else it }) to new
+    }
+
+    /**
+     * Pulls the cord on everything: every run with work still open is stopped, with the same reason.
+     * With hard, every agent's terminal is also interrupted (Escape) and told to stop there. Work is interrupted, never undone.
+     */
+    fun stopAll(stop: StopAll): StoppedAll {
+        if (stop.reason.isBlank()) throw Problem(400, "Say why in 'reason': what is wrong and what you saw")
+        val reason = EVERYTHING + stop.reason.trim().take(1000)
+        val by = stop.by.trim().take(80)
+        val runs = change { s ->
+            val open = s.tasks.filter { it.status == Status.Running || it.status == Status.Queued || it.status == Status.Review }.map { it.runId }.toSet()
+            val hit = s.runs.filter { it.stopped.isEmpty() && !it.example && it.id in open }.map { it.id }.toSet()
+            val at = clock()
+            s.copy(runs = s.runs.map { if (it.id in hit) it.copy(stopped = reason, stoppedBy = by, stoppedAt = at) else it }) to s.runs.filter { it.id in hit }.map { it.code }.sorted()
+        }
+        if (!stop.hard) return StoppedAll(runs)
+        val line = "From the board: $reason${if (by.isEmpty()) "" else " (stopped by $by)"}. Stop here: start nothing new, leave things as they are, and wait until the user says to go on."
+        val done = mutableListOf<String>()
+        val missed = mutableListOf<String>()
+        for (se in read().sessions.filter { !it.ended && it.parent.isEmpty() && it.rex.isNotEmpty() }.sortedBy { it.id }) {
+            try { Rex.interrupt(se, line); done += se.id } catch (e: Problem) { missed += se.id }
+        }
+        return StoppedAll(runs, done, missed)
+    }
+
+    /** Lets go on what [stopAll] stopped. A run somebody stopped by itself stays stopped. */
+    fun resumeAll(): StoppedAll = change { s ->
+        val hit = s.runs.filter { it.stopped.startsWith(EVERYTHING) }.map { it.id }.toSet()
+        s.copy(runs = s.runs.map { if (it.id in hit) it.copy(stopped = "", stoppedBy = "", stoppedAt = null) else it }) to StoppedAll(s.runs.filter { it.id in hit }.map { it.code }.sorted())
     }
 
     fun resumeRun(id: String): Run = change { s ->

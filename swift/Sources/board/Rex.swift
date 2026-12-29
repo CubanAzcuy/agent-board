@@ -33,6 +33,14 @@ enum Rex {
         return se.rex
     }
 
+    /// Presses Escape in the session's pane, which interrupts what Claude Code is doing, then types `text`.
+    static func interrupt(_ se: Session, _ text: String) throws {
+        let block = try pane(se)
+        if try run("send-key", "-b", block, "escape").0 != 0 { throw Problem(502, "Rex could not press Escape in the pane") }
+        Thread.sleep(forTimeInterval: 0.4)
+        try say(se, text)
+    }
+
     /// Types `text` into the session's prompt and presses Enter. One line, nothing but text: no key can ride along.
     static func say(_ se: Session, _ text: String) throws {
         let line = String(String.UnicodeScalarView(text.unicodeScalars.map { $0.value < 32 || ($0.value >= 127 && $0.value < 160) ? " " : $0 })).trimmed

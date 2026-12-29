@@ -70,6 +70,8 @@ func api(_ q: Request, _ parts: [String]) throws -> Response {
     case ("POST", "jobs", 1): return .json(try store.addJob(body()), 201)
     case ("GET", "agents", 1): return .json(try store.allAgents())
     case ("POST", "runs", 1): return .json(try store.addRun(body()), 201)
+    case ("POST", "stop", 1): return .json(try store.stopAll(body()))
+    case ("POST", "resume", 1): return .json(try store.resumeAll())
     case ("POST", "example", 1): return .json(try store.addExample(), 201)
     case ("POST", "apis", 1): let a: ApiDef = try body(); try store.putApi(a); return .json(checks.check(a))
     case ("DELETE", "apis", 2): try store.deleteApi(p(1)); return .empty

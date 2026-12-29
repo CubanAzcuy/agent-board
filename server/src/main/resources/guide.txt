@@ -64,6 +64,9 @@ Errors come back as {"error": "..."}. Unknown fields are rejected.
    While a run is stopped no task in it can start (409), and every session working in it is told. Finish or park what you
    are doing, report it on your task, and start nothing new. Only the user lets the run go on (POST /api/runs/RUN/resume).
    A question about one task is still status review. Stopping is for a problem with the run.
+   POST /api/stop              {"reason":"…","by":"your name"} stops every run that has open work, at once. The user's page can
+   add "hard":true, which also interrupts every agent's terminal: never send that yourself. If you are interrupted and told
+   that everything was stopped, stop there, start nothing new, and wait for the user. POST /api/resume is the user's.
 
    When you are stuck or need the user: don't guess and don't stop silently. Set status review with
    ask      one clear question in plain words, with the background needed to answer it and what you would pick

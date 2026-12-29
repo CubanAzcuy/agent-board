@@ -44,6 +44,19 @@ a.link { color:var(--accent); }
 </header>
 <main>
   <p id="live" role="status">Loading...</p>
+<details id="cord" style="background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--bad);border-radius:10px;padding:4px 14px;margin:8px 0 14px">
+  <summary style="font-weight:600;min-height:44px;padding:10px 0;cursor:pointer">Stop everything</summary>
+  <p style="margin:0 0 8px;font-size:14px;color:var(--soft)">For when going on would pile work on something broken. Nothing is undone or deleted.</p>
+  <label for="cordwhy" style="font-weight:600;font-size:14px">Why</label>
+  <input id="cordwhy" maxlength="300" autocomplete="off" placeholder="What is wrong" style="width:100%;min-height:44px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--soft);border-radius:8px;padding:8px 10px">
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">
+    <button type="button" id="cordsoft" style="min-height:44px;padding:0 14px;font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:1px solid var(--soft);border-radius:8px">Stop: nothing new starts</button>
+    <button type="button" id="cordhard" style="min-height:44px;padding:0 14px;font:inherit;font-weight:600;color:var(--panel);background:var(--bad);border:1px solid var(--bad);border-radius:8px">Stop and interrupt every agent</button>
+    <button type="button" id="cordgo" style="min-height:44px;padding:0 14px;font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:1px solid var(--soft);border-radius:8px">Let everything go on</button>
+  </div>
+  <p style="margin:0 0 8px;font-size:14px;color:var(--soft)">The first tells the agents and lets running work finish. The second also presses Escape in every agent's terminal and tells it to wait for you.</p>
+  <p id="cordnote" role="status" style="margin:0 0 10px;font-weight:600"></p>
+</details>
   <div id="view"></div>
 </main>
 <script>
@@ -213,5 +226,31 @@ document.getElementById("tabBoard").onclick = () => { tab = "board"; shown = "";
 document.getElementById("tabAgents").onclick = () => { tab = "agents"; shown = ""; loadAgents(); draw(); };
 load(); loadAgents();
 setInterval(() => { if (!document.hidden) { load(); if (tab === "agents") loadAgents(); } }, 3000);
+
+// Stop everything: the cord. The hard stop asks for a second press, so one slip of a finger interrupts nobody.
+(() => {
+  const $ = id => document.getElementById(id), note = $("cordnote"), hard = $("cordhard"), label = hard.textContent;
+  let armed = 0;
+  async function cord(path, body) {
+    note.textContent = "Working...";
+    try {
+      const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const a = await r.json().catch(() => ({}));
+      if (!r.ok) { note.textContent = a.error || "That did not work (" + r.status + ")"; return; }
+      const runs = a.runs || [], n = (c, one, many) => c + " " + (c === 1 ? one : many);
+      if (path === "/api/resume") note.textContent = runs.length ? n(runs.length, "run goes", "runs go") + " on: " + runs.join(", ") : "Nothing was stopped that way";
+      else note.textContent = (runs.length ? "Stopped " + n(runs.length, "run", "runs") + ": " + runs.join(", ") : "No run had open work to stop")
+        + (body.hard ? ". Interrupted " + n((a.interrupted || []).length, "agent", "agents") + ((a.missed || []).length ? ", could not reach " + a.missed.length : "") : "");
+    } catch (e) { note.textContent = "The board did not answer"; }
+  }
+  const why = () => { const w = $("cordwhy").value.trim(); if (!w) { note.textContent = "Say why first"; $("cordwhy").focus(); } return w; };
+  $("cordsoft").onclick = () => { const w = why(); if (w) cord("/api/stop", { reason: w, by: "the owner" }); };
+  hard.onclick = () => {
+    const w = why(); if (!w) return;
+    if (Date.now() - armed > 6000) { armed = Date.now(); hard.textContent = "Press again to interrupt every agent"; setTimeout(() => { hard.textContent = label; }, 6000); return; }
+    armed = 0; hard.textContent = label; cord("/api/stop", { reason: w, by: "the owner", hard: true });
+  };
+  $("cordgo").onclick = () => cord("/api/resume", {});
+})();
 </script>
 </body></html>

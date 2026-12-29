@@ -278,6 +278,37 @@ final class Store {
         }
     }
 
+    /// Pulls the cord on everything: every run with work still open is stopped, with the same reason.
+    /// With hard, every agent's terminal is also interrupted (Escape) and told to stop there. Work is interrupted, never undone.
+    func stopAll(_ stop: StopAll) throws -> StoppedAll {
+        if stop.reason.isBlank { throw Problem(400, "Say why in 'reason': what is wrong and what you saw") }
+        let reason = everything + stop.reason.trimmed.take(1000)
+        let by = stop.by.trimmed.take(80)
+        let runs: [String] = try change { s in
+            let open = Set(s.tasks.filter { $0.status == .running || $0.status == .queued || $0.status == .review }.map { $0.runId })
+            let hit = Set(s.runs.filter { $0.stopped.isEmpty && !$0.example && open.contains($0.id) }.map { $0.id })
+            let at = clock()
+            s.runs = s.runs.map { r in var r = r; if hit.contains(r.id) { r.stopped = reason; r.stoppedBy = by; r.stoppedAt = at }; return r }
+            return s.runs.filter { hit.contains($0.id) }.map { $0.code }.sorted()
+        }
+        if !stop.hard { return StoppedAll(runs: runs) }
+        let line = "From the board: \(reason)\(by.isEmpty ? "" : " (stopped by \(by))"). Stop here: start nothing new, leave things as they are, and wait until the user says to go on."
+        var done: [String] = [], missed: [String] = []
+        for se in read().sessions.filter({ !$0.ended && $0.parent.isEmpty && !$0.rex.isEmpty }).sorted(by: { $0.id < $1.id }) {
+            do { try Rex.interrupt(se, line); done.append(se.id) } catch { missed.append(se.id) }
+        }
+        return StoppedAll(runs: runs, interrupted: done, missed: missed)
+    }
+
+    /// Lets go on what stopAll stopped. A run somebody stopped by itself stays stopped.
+    func resumeAll() throws -> StoppedAll {
+        try change { s in
+            let hit = Set(s.runs.filter { $0.stopped.hasPrefix(everything) }.map { $0.id })
+            s.runs = s.runs.map { r in var r = r; if hit.contains(r.id) { r.stopped = ""; r.stoppedBy = ""; r.stoppedAt = nil }; return r }
+            return StoppedAll(runs: s.runs.filter { hit.contains($0.id) }.map { $0.code }.sorted())
+        }
+    }
+
     func resumeRun(_ id: String) throws -> Run {
         try change { s in
             var r = try run(s, id)

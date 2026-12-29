@@ -96,6 +96,11 @@ struct Run: Codable, Equatable {
 }
 
 struct StopRun: Codable { var reason: String; @Default<Str> var by: String = "" }
+/// Stops every run with open work. With `hard`, every agent's terminal is also interrupted and told.
+struct StopAll: Codable { var reason: String; @Default<Str> var by: String = ""; @Default<No> var hard: Bool = false }
+struct StoppedAll: Codable { var runs: [String]; var interrupted: [String] = []; var missed: [String] = [] }
+/// How the reason of a run begins when everything was stopped at once: that is how letting everything go on finds them.
+let everything = "Everything stopped: "
 struct StoppedRun: Codable { var run: String; var name: String; var reason: String; var by: String; var at: Int64 }
 struct Notices: Codable { var quiet: [QuietTask] = []; var stopped: [StoppedRun] = [] }
 
@@ -310,6 +315,7 @@ extension Session: Body {
     static let keys: Set<String> = ["id", "project", "parent", "transcript", "uses", "contextTokens", "tasks", "activeAt", "ended", "baseTokens", "brief", "named", "calls", "startedAt", "reportedAt", "rex", "pid", "cwd", "mail", "repo", "branch"]
 }
 extension NewNote: Body { static let keys: Set<String> = ["text", "task"] }
+extension StopAll: Body { static let keys: Set<String> = ["reason", "by", "hard"] }
 extension StopRun: Body { static let keys: Set<String> = ["reason", "by"] }
 extension ApiDef: Body { static let keys: Set<String> = ["id", "name", "kind", "target", "contains", "available", "note"] }
 

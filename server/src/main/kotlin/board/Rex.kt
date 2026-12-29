@@ -43,6 +43,14 @@ object Rex {
         return se.rex
     }
 
+    /** Presses Escape in the session's pane, which interrupts what Claude Code is doing, then types [text]. */
+    fun interrupt(se: Session, text: String) {
+        val block = pane(se)
+        if (run("send-key", "-b", block, "escape").first != 0) throw Problem(502, "Rex could not press Escape in the pane")
+        Thread.sleep(400)
+        say(se, text)
+    }
+
     /** Types [text] into the session's prompt and presses Enter. One line, nothing but text: no key can ride along. */
     fun say(se: Session, text: String) {
         val line = text.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim()
