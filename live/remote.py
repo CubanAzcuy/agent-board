@@ -21,6 +21,7 @@ It is plain HTTP, so what you type is protected only by the network it crosses: 
 Never open it to the internet. Reading files from the Mac's disk is refused here. Python standard library only.
 """
 import base64
+import gzip
 import hashlib
 import hmac
 import html
@@ -39,6 +40,7 @@ from urllib.parse import parse_qs, quote, urlparse
 HERE = os.path.dirname(os.path.realpath(__file__))
 AUTH = os.environ.get("DOOR_AUTH") or os.path.join(HERE, "remote.auth.json")
 TOKEN = os.environ.get("DOOR_TOKEN_FILE") or os.path.join(HERE, "remote.token")
+NAMES = os.environ.get("DOOR_NAMES_FILE") or os.path.join(HERE, "door.names")
 PASSED_ON = ("Content-Type", "Accept", "Accept-Encoding")
 PASSED_BACK = ("Content-Type", "Content-Encoding", "Cache-Control", "X-Content-Type-Options", "ETag", "Last-Modified", "Vary")
 ROUNDS = 600_000
@@ -202,6 +204,14 @@ def summary():
 def door(address, port, inner, kind):
     """kind "board" passes everything on once signed in. kind "mail" reads, marks as read and answers."""
     here = "%s:%d" % (address, port)
+    # Other names this door may be asked for by, one a line in door.names: the name a tunnel gives it, as the browser sends it
+    # ("board.example" or "board.example:8792"). A name that is not listed is refused, as before.
+    try:
+        with open(NAMES) as f:
+            named = {line.strip().lower() for line in f if line.strip() and not line.startswith("#")}
+    except OSError:
+        named = set()
+    known = {here} | named | {"%s:%d" % (n, port) for n in named if ":" not in n}
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -339,7 +349,7 @@ def door(address, port, inner, kind):
 
         def handle_one(self):
             # Only by the address it was started for: a page elsewhere must not be able to reach in under another name.
-            if self.headers.get("Host", "") != here:
+            if self.headers.get("Host", "").lower() not in known:
                 return self.say(403, "use http://" + here)
             # One plain spelling of an address only, so this door and the program behind it can't read it two ways.
             if not self.path.startswith("/") or self.path.startswith("//") or "#" in self.path or "\\" in self.path:
@@ -395,10 +405,19 @@ def door(address, port, inner, kind):
                 return self.say(502, "the board is not answering" if kind == "board" else "the mail page is not answering")
             finally:
                 c.close()
+            # Over the VPN the size counts. What the inner server did not pack is packed here.
+            packed = False
+            kind_sent = (r.getheader("Content-Type") or "").split(";")[0].strip()
+            if (len(data) > 1000 and not r.getheader("Content-Encoding") and "gzip" in (self.headers.get("Accept-Encoding") or "")
+                    and (kind_sent.startswith("text/") or kind_sent in ("application/json", "application/wasm", "image/svg+xml"))):
+                data, packed = gzip.compress(data, 5), True
             self.send_response(r.status)
             for k in PASSED_BACK:
                 if r.getheader(k):
                     self.send_header(k, r.getheader(k))
+            if packed:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             if self.command != "HEAD":
@@ -430,7 +449,7 @@ def main():
     if load() and os.path.exists(TOKEN):
         os.remove(TOKEN)        # signing in is set up, so the setup token is of no more use
     ports = [int(p) for p in sys.argv[2:4]] or [8792, 8793]
-    doors = [door(address, ports[0], 8790, "board"), door(address, ports[1], 8791, "mail")]
+    doors = [door(address, ports[0], int(os.environ.get("DOOR_BOARD_PORT", "8790")), "board"), door(address, ports[1], 8791, "mail")]
     for d in doors[1:]:
         threading.Thread(target=d.serve_forever, daemon=True).start()
     print("board http://%s:%d/   mail http://%s:%d/   %s" % (address, ports[0], address, ports[1],
