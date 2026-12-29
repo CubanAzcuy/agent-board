@@ -146,4 +146,12 @@ Add a line here when something new comes up; move it when it is done.
 - The mailbox is a Swift program (`agent-post/swift`). It passes the mailbox's 35 tests on macOS and Linux, answered 236 commands like the Python one but for one refusal worded differently, and leaves a byte-for-byte identical file, also after `train` and `gc` on a copy of the real mail
 - The mail page is served by the Swift mailbox: 63 requests to both pages, no difference
 - Claude Code's hooks call `hooks/run`, which starts the Swift program and falls back to the Python script when there is no Swift build
-- The Python scripts and the Kotlin server stay as fall-backs. Not Swift: the pages, the full board's page (Kotlin for the browser), the watchdog script, the test scripts
+- The Python scripts and the Kotlin server stay as fall-backs. Not Swift: the pages, the full board's page (Kotlin for the browser), and a few launchers of about five lines
+
+## Done: the watchdog, the comparison and the mailbox's tests in Swift (2026-12-29)
+
+- The watchdog is `board keepalive`. `live/keepalive.sh` starts it, and keeps its shell loop for when there is no Swift build. Tried on stand-in folders and spare ports: it started the board, the mail page and the door, brought a stopped board back, left all three running when it was stopped itself, and put the Kotlin board, the Python mail page and the Python door in place of Swift ones that never answered. It is the live watchdog
+- `board compare URL URL` replaces `swift/compare.py`: 1,176 requests to a Kotlin and a Swift board, none answered differently; against a board with other data it reports the differences
+- The board's own HTTP client stops reading once an answer is whole. Before, it waited for the server to close the connection, which the Kotlin server does late
+- The Kotlin fall-back in `live/server` was built again, so its guide says the same as the Swift one
+- The mailbox's 35 tests are Swift (`swift test` in `agent-post/swift`) and replace `test_post.py`. They pass on macOS and Linux, and against the Python mailbox too

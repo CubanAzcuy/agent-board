@@ -122,21 +122,41 @@ func serve(host: String, port: Int, lenient: Bool = false, handler: @escaping (R
     }
 }
 
-/// Asks a server on this computer and reads the whole answer. nil when it does not answer.
-func ask(port: Int, method: String, target: String, headers: [String: String] = [:], body: Data = Data(), timeout: Int = 30) -> (code: Int, headers: [String: String], body: Data)? {
-    let fd = socket(AF_INET, streamType, 0)
+/// True once the bytes hold a whole answer: a server may keep the connection open after it, and waiting for it to close would wait for nothing.
+private func whole(_ all: Data, _ method: String) -> Bool {
+    guard let headEnd = all.range(of: Data("\r\n\r\n".utf8)) else { return false }
+    let head = String(decoding: all[..<headEnd.lowerBound], as: UTF8.self).lowercased()
+    let lines = head.components(separatedBy: "\r\n")
+    let code = lines[0].split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
+    if method == "HEAD" || code == 204 || code == 304 || (100..<200).contains(code) { return true }
+    let have = all.count - all.distance(from: all.startIndex, to: headEnd.upperBound)
+    if lines.contains(where: { $0.hasPrefix("transfer-encoding:") && $0.contains("chunked") }) { return all.suffix(5) == Data("0\r\n\r\n".utf8) }
+    if let l = lines.first(where: { $0.hasPrefix("content-length:") }), let n = Int(l.after(first: ":").trimmed) { return have >= n }
+    return false
+}
+
+/// A connection to a numeric address, or nil. Close it when done.
+func connected(_ host: String, _ port: Int, timeout: Int) -> Int32? {
+    var hints = addrinfo()
+    hints.ai_flags = AI_NUMERICHOST
+    hints.ai_socktype = streamType
+    var found: UnsafeMutablePointer<addrinfo>?
+    guard getaddrinfo(host, String(port), &hints, &found) == 0, let a = found else { return nil }
+    defer { freeaddrinfo(found) }
+    let fd = socket(a.pointee.ai_family, streamType, 0)
     if fd < 0 { return nil }
-    defer { close(fd) }
     var wait = timeval(tv_sec: timeout, tv_usec: 0)
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
-    var addr = sockaddr_in()
-    addr.sin_family = sa_family_t(AF_INET)
-    addr.sin_port = in_port_t(port).bigEndian
-    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr)
-    let ok = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
-    if ok != 0 { return nil }
-    var head = "\(method) \(target) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\n"
+    if connect(fd, a.pointee.ai_addr, a.pointee.ai_addrlen) != 0 { close(fd); return nil }
+    return fd
+}
+
+/// Asks a server (on this computer unless `host` names another numeric address) and reads the whole answer. nil when it does not answer.
+func ask(host: String = "127.0.0.1", port: Int, method: String, target: String, headers: [String: String] = [:], body: Data = Data(), timeout: Int = 30) -> (code: Int, headers: [String: String], body: Data)? {
+    guard let fd = connected(host, port, timeout: timeout) else { return nil }
+    defer { close(fd) }
+    var head = "\(method) \(target) HTTP/1.1\r\nHost: \(host.contains(":") ? "[" + host + "]" : host):\(port)\r\nConnection: close\r\n"
     for (k, v) in headers { head += "\(k): \(v)\r\n" }
     if !body.isEmpty || ["POST", "PUT", "PATCH"].contains(method) { head += "Content-Length: \(body.count)\r\n" }
     sendAll(fd, Data((head + "\r\n").utf8) + body)
@@ -148,6 +168,7 @@ func ask(port: Int, method: String, target: String, headers: [String: String] = 
         if n == 0 { break }
         all.append(contentsOf: chunk[0..<n])
         if all.count > 64_000_000 { return nil }
+        if whole(all, method) { break }
     }
     guard let headEnd = all.range(of: Data("\r\n\r\n".utf8)) else { return nil }
     let lines = String(decoding: all[..<headEnd.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")

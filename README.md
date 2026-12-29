@@ -118,8 +118,11 @@ Since 2026-12-28 everything that runs all day is a Swift program built from `swi
 | Alerts to your inbox and phone | `board alert` | `hooks/alert.py` |
 | Following a helper in a tab | `board watch FILE` | `hooks/watch.py` (the Kotlin board still uses it) |
 | Mailbox and mail page | `agent-post/live/post` | `agent-post/post.py` |
+| Watchdog | `board keepalive` | the shell loop in `live/keepalive.sh` |
+| Comparing the two boards | `board compare URL URL` | none: it replaced `swift/compare.py` |
+| The mailbox's tests | `swift test` in `agent-post/swift` | none: they replaced `test_post.py` |
 
-Not Swift: the pages themselves (HTML, and the full board, which is Kotlin compiled for the browser), the watchdog (a shell script), and the test and comparison scripts (Python).
+Not Swift: the pages themselves (HTML, and the full board, which is Kotlin compiled for the browser), the fall-backs in the table, the Kotlin board's own tests, and a few launchers of five lines or so that pick between a Swift program and its fall-back (`hooks/run`, `live/keepalive.sh`, `agent-post/post`, `swift/build.sh`).
 
 ## The session hook
 
@@ -198,7 +201,8 @@ A session leaves the list when it closes. One that was killed or crashed is clos
     PORT=8790 nohup live/server/bin/server >> data/server.log 2>&1 &
     nohup live/keepalive.sh >/dev/null 2>&1 &
 
-- `live/keepalive.sh` starts the board, the mail page and the door again if one has stopped. All three are Swift programs now; for each, the watchdog starts the older one (Kotlin board, Python mail page, Python door) if the Swift one does not answer. It never stops anything. The door is started on the address in `live/door.address`.
+- `live/keepalive.sh` starts the watchdog: `live/board-swift keepalive` when that program is there, and its own shell loop when not (`KEEPALIVE_ENGINE=sh` asks for the loop). After a new `live/board-swift`, stop the watchdog and start it again to run the new one.
+- The watchdog starts the board, the mail page and the door again if one has stopped: a part counts as stopped when it does not answer and nothing holds its port. All three are Swift programs now; for each, the watchdog starts the older one (Kotlin board, Python mail page, Python door) if the Swift one does not answer. It never stops anything. The door is started on the address in `live/door.address`.
 - If `live/push.topic` holds a topic name, each new problem is also pushed to your phone through ntfy.sh (subscribe to that topic in the ntfy app). The push says only what kind of thing happened; names of runs, tasks, agents and files never leave this computer. Delete the file to turn pushes off.
 - Every five minutes it runs `board alert` (`hooks/alert.py` when there is no Swift build), which writes to the `robert` inbox once for each new stalled run, stranded task, thing not getting through, or agent that stopped checking mail.
 - Start these from a terminal, not from launchd: macOS does not let a launchd job into `~/Documents`.
@@ -224,7 +228,7 @@ A session leaves the list when it closes. One that was killed or crashed is clos
 - It does not compress its answers. The door does that for whatever arrives unpacked, so the phone gets the same sizes
 - What differs: how a broken request body is described (both answer 400, each in its language's own words). Nothing else is known to
 - It builds and runs on macOS and on Linux (Ubuntu 26.04, arm64, Swift 6.4.4): there the comparison below gave the same answers as on the Mac. The terminal calls need Rex, so on a computer without it they answer 409. Windows would need the socket code in `Http.swift` written for Winsock; that is not done
-- **Any change to the rules goes into both** (`server/.../Store.kt` and `swift/Sources/board/Store.swift`, and likewise `Planner`, `Model`, `Handoff`), and then `swift/compare.py` has to say they agree. See Tests
+- **Any change to the rules goes into both** (`server/.../Store.kt` and `swift/Sources/board/Store.swift`, and likewise `Planner`, `Model`, `Handoff`), and then `board compare` has to say they agree. See Tests
 
 ## Reaching it from another device
 
@@ -254,7 +258,7 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
 | `shared` | models, prices, what can start, time left (JVM and WebAssembly) |
 | `app` | the page and the desktop app, in Compose Multiplatform |
 | `server` | the API in Ktor. It also serves the page |
-| `swift` | the same server in Swift, with the door, the hooks, the alerts and the follow view in the same program, and `compare.py`, which checks the two servers give the same answers |
+| `swift` | the same server in Swift, with the door, the hooks, the alerts and the follow view in the same program, the watchdog, and `board compare`, which checks the two servers give the same answers |
 | `hooks` | `run`, which Claude Code calls as its hook, and the Python scripts it falls back to |
 | `live` | scripts for a copy that runs all the time. Builds, tokens and backups in it are not in Git |
 | `docs` | the task chart the tests draw |
@@ -275,7 +279,7 @@ Tries every order in which two agents can ask for files, give them back, close, 
 
 **The two servers against each other.** Start both on spare ports, each with its own copy of the same `board.json`, then:
 
-    python3 swift/compare.py http://127.0.0.1:8798 http://127.0.0.1:8797
+    swift/.build/release/board compare http://127.0.0.1:8798 http://127.0.0.1:8797
 
 It sends about 1,100 requests to both: everything on the board as it is, one run from start to end with every refusal on the way, sessions, notes, leases, small jobs, APIs, archive and restore, then four runs of random steps. Every status code and every answer must be the same, times aside. It never types into a terminal or opens a window: those calls are only tried on sessions that do not exist. `TIME_SLACK_MS` says how far apart the two clocks may be, for a board on another machine.
 
