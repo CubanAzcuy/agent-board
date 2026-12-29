@@ -106,9 +106,24 @@ The answer lists the runs it stopped and, for the hard stop, the sessions it int
 
 A run can also carry a **decided against** list (`notDoing`): what you rejected, so no agent builds it anyway.
 
+## What runs in Swift
+
+Since 2026-12-28 everything that runs all day is a Swift program built from `swift/` (and the mailbox from `agent-post/swift/`):
+
+| Part | Swift | Kept as fall-back |
+|---|---|---|
+| Board server | `live/board-swift` | the Kotlin server in `live/server` |
+| Door (sign-in for the phone) | `board door` | `live/remote.py` |
+| Session hook and lease hook | `board hook session`, `board hook lease` | `hooks/session.py`, `hooks/lease.py` |
+| Alerts to your inbox and phone | `board alert` | `hooks/alert.py` |
+| Following a helper in a tab | `board watch FILE` | `hooks/watch.py` (the Kotlin board still uses it) |
+| Mailbox and mail page | `agent-post/live/post` | `agent-post/post.py` |
+
+Not Swift: the pages themselves (HTML, and the full board, which is Kotlin compiled for the browser), the watchdog (a shell script), and the test and comparison scripts (Python).
+
 ## The session hook
 
-`hooks/session.py` is what makes the board know about sessions. Claude Code runs it when a session finishes a step, when a helper stops, before a compact and when a session ends. It reads the session's own record and tells the board:
+`board hook session` is what makes the board know about sessions (the Swift board's own program; `hooks/session.py` is the same thing in Python, kept for a computer without the Swift build). Claude Code runs it when a session finishes a step, when a helper stops, before a compact and when a session ends. It reads the session's own record and tells the board:
 
 - real token counts and cost, never counted twice
 - the context it began with and carries now
@@ -124,10 +139,13 @@ When a session finishes a step it also hands over what is waiting for it:
 Turn it on by adding this to `~/.claude/settings.json` under `"hooks"`, for each of `Stop`, `SubagentStop`, `PreCompact` and `SessionEnd`:
 
     [{"hooks": [{"type": "command", "timeout": 10,
-      "command": "/usr/bin/python3 ~/Documents/git/agent-board/hooks/session.py 2>/dev/null || true"}]}]
+      "command": "~/Documents/git/agent-board/hooks/run session 2>/dev/null || true"}]}]
+
+`hooks/run` starts `live/board-swift hook session` when that program is there, and the Python script when it is not.
 
 - `BOARD_NUDGE=0` keeps the reporting and turns the messages to sessions off.
-- It keeps its place in each record in `~/Library/Caches/agent-board/sessions/`. Delete that folder after changing what the hook measures.
+- It keeps its place in each record in `~/Library/Caches/agent-board/sessions-swift/` (the Python one in `sessions/`). Delete that folder after changing what the hook measures.
+- `board session FILE.jsonl` prints what would be sent for one record and sends nothing. On 2026-12-28 it printed the same as `hooks/session.py FILE.jsonl` for all 313 records tried, and both hooks left two test boards with the same 17 sessions.
 - It never breaks a session: any problem ends quietly, and the board being down costs two seconds.
 
 Each report also says where the session can be reached: its Rex pane (`REX_BLOCK`), the Claude Code process, its folder, and the name it sends mail under.
@@ -165,7 +183,7 @@ A session leaves the list when it closes. One that was killed or crashed is clos
 
 **Leases** keep two sessions from changing the same file at once. A session asks for a file (`POST /api/leases`), gets it for ten minutes, and keeps it by changing it again. Anybody else who asks is told who has it and for how long. A folder (a path ending in `/`) and the files in it count together. A lease ends by itself, and a closed session holds nothing. Leases live in memory only: a restart of the board frees every file.
 
-`hooks/lease.py` does the asking by itself. Add it to `~/.claude/settings.json` as a `PreToolUse` hook on `Edit|Write|NotebookEdit`. It never refuses anything when the board is down, and never asks for a file in a temporary folder. `BOARD_LEASE=0` turns it off for one session.
+`board hook lease` does the asking by itself (`hooks/lease.py` is the same in Python). Add `~/Documents/git/agent-board/hooks/run lease` to `~/.claude/settings.json` as a `PreToolUse` hook on `Edit|Write|NotebookEdit`. It never refuses anything when the board is down, and never asks for a file in a temporary folder. `BOARD_LEASE=0` turns it off for one session.
 
 `board check-leases` tries every order of events on them (see Tests), and `LeaseTest` checks the Kotlin ones with random steps: no file is ever in two hands, and a refused request changes nothing.
 
@@ -180,9 +198,9 @@ A session leaves the list when it closes. One that was killed or crashed is clos
     PORT=8790 nohup live/server/bin/server >> data/server.log 2>&1 &
     nohup live/keepalive.sh >/dev/null 2>&1 &
 
-- `live/keepalive.sh` starts the board, the mail page and the door again if one has stopped. It never stops anything. The door is started on the address in `live/door.address`.
+- `live/keepalive.sh` starts the board, the mail page and the door again if one has stopped. All three are Swift programs now; for each, the watchdog starts the older one (Kotlin board, Python mail page, Python door) if the Swift one does not answer. It never stops anything. The door is started on the address in `live/door.address`.
 - If `live/push.topic` holds a topic name, each new problem is also pushed to your phone through ntfy.sh (subscribe to that topic in the ntfy app). The push says only what kind of thing happened; names of runs, tasks, agents and files never leave this computer. Delete the file to turn pushes off.
-- Every five minutes it runs `hooks/alert.py`, which writes to the `robert` inbox once for each new stalled run, stranded task, thing not getting through, or agent that stopped checking mail.
+- Every five minutes it runs `board alert` (`hooks/alert.py` when there is no Swift build), which writes to the `robert` inbox once for each new stalled run, stranded task, thing not getting through, or agent that stopped checking mail.
 - Start these from a terminal, not from launchd: macOS does not let a launchd job into `~/Documents`.
 - Don't run `./board` while this copy is up. They use the same port.
 - To put a new build in: build, copy `data/board.json` somewhere, stop the running server, unpack over `live/server`, start it again. Rehearse on a copy of the data with another `PORT` and `BOARD_DATA` first.
@@ -203,7 +221,7 @@ A session leaves the list when it closes. One that was killed or crashed is clos
 - `live/engine` says which board the watchdog starts: `swift`, or anything else (or no file) for the Kotlin one. To go back: `echo kotlin > live/engine` and stop the Swift board; the watchdog starts the other within a minute
 - If the Swift board does not answer after starting, the watchdog starts the Kotlin one in its place and says so in `~/Library/Logs/agent-keepalive.log`
 - `BOARD_RES` names the folder with `guide.txt` and `web/` (the Kotlin build keeps them inside its jar). `HOST`, `PORT`, `BOARD_DATA` and `BOARD_TOKEN` mean the same as for the Kotlin one
-- It does not compress its answers. The door (`live/remote.py`) does that for whatever arrives unpacked, so the phone gets the same sizes
+- It does not compress its answers. The door does that for whatever arrives unpacked, so the phone gets the same sizes
 - What differs: how a broken request body is described (both answer 400, each in its language's own words). Nothing else is known to
 - It builds and runs on macOS and on Linux (Ubuntu 26.04, arm64, Swift 6.4.4): there the comparison below gave the same answers as on the Mac. The terminal calls need Rex, so on a computer without it they answer 409. Windows would need the socket code in `Http.swift` written for Winsock; that is not done
 - **Any change to the rules goes into both** (`server/.../Store.kt` and `swift/Sources/board/Store.swift`, and likewise `Planner`, `Model`, `Handoff`), and then `swift/compare.py` has to say they agree. See Tests
@@ -212,17 +230,17 @@ A session leaves the list when it closes. One that was killed or crashed is clos
 
 The board answers on this computer only. Two ways to reach it from elsewhere:
 
-- **On your own network or VPN**: `live/remote.py ADDRESS` listens on `ADDRESS:8792` (board) and `ADDRESS:8793` (mail page). Signing in takes a password and a six-digit code from an authenticator app.
+- **On your own network or VPN**: `board door ADDRESS` (in Python: `live/remote.py ADDRESS`) listens on `ADDRESS:8792` (board) and `ADDRESS:8793` (mail page). Signing in takes a password and a six-digit code from an authenticator app.
   - **First time**: open `http://ADDRESS:8792/door?token=TOKEN` (the token is in `live/remote.token`). Choose a password, add the key it shows to your authenticator, type one code. The token file is then deleted, so the link opens nothing
-  - **After that**: `http://ADDRESS:8792/` asks for the password and a code, and keeps that device signed in for 30 days. `/door/out` signs it out, and `live/remote.py signout` on this computer signs out every device
+  - **After that**: `http://ADDRESS:8792/` asks for the password and a code, and keeps that device signed in for 30 days. `/door/out` signs it out, and `live/board-swift door signout` on this computer signs out every device
   - **What is kept** in `live/remote.auth.json`, readable by you only: a salted PBKDF2 hash of the password (never the password), the authenticator key, and a hash of each sign-in
   - Five wrong tries from one address lock signing in for that address for 5 minutes, then longer. A code works once
-  - If `live/remote.auth.json` is damaged the door lets nobody in until `live/remote.py reset`
-  - **Lost the password or the phone**: on this computer run `live/remote.py reset`, start the door again, and use the new setup link
+  - If `live/remote.auth.json` is damaged the door lets nobody in until `live/board-swift door reset`
+  - **Lost the password or the phone**: on this computer run `live/board-swift door reset`, start the door again, and use the new setup link
   - It is plain HTTP: what you type is protected by the VPN, not by the door. Never put it on the internet. Files on the computer can't be read through it, and a session can't be registered through it: only sessions on this computer say which terminal pane they are
 - **The door in Swift**: `board door ADDRESS` is the same door inside the Swift board's program (`swift/Sources/board/Door.swift`), with the same pages, rules and files, so `live/remote.py` is no longer needed. `board door reset` and `board door signout` do what the Python ones do.
   - It keeps the same `live/remote.auth.json`: each door signs in with the record the other one wrote, so switching signs nobody out
-  - To use it, write `swift` into `live/door-engine`, stop the running door, and the watchdog starts the Swift one. If that one does not answer, it starts `live/remote.py` instead
+  - It is the door in use since 2026-12-28: `live/door-engine` says `swift`. Anything else in that file, or no file, and the watchdog starts `live/remote.py`. It also starts that one if the Swift door does not answer three seconds after starting (tried with a stand-in that never answers)
   - Its hash functions (SHA-256, SHA-1, HMAC, PBKDF2) are written out in `Hashes.swift`, so it needs Foundation only. `board door check` tries them on the published test answers, and the watchdog runs that before every start
   - Checked on 2026-12-28 against the Python door: 102 requests to each (setup, signing in, wrong tries, lock-out, signed out, files refused, pass-through, mail), all the same but two. A request that claims a body over 11 MB is dropped where Python answers 413, and an address starting `//` is refused with 400 where Python lets it through as `/`
   - On Linux it builds and passes its check, but leaves answers unpacked there unless zlib's headers are installed
@@ -236,8 +254,8 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
 | `shared` | models, prices, what can start, time left (JVM and WebAssembly) |
 | `app` | the page and the desktop app, in Compose Multiplatform |
 | `server` | the API in Ktor. It also serves the page |
-| `swift` | the same server in Swift, and `compare.py`, which checks the two give the same answers |
-| `hooks` | the Claude Code session hook |
+| `swift` | the same server in Swift, with the door, the hooks, the alerts and the follow view in the same program, and `compare.py`, which checks the two servers give the same answers |
+| `hooks` | `run`, which Claude Code calls as its hook, and the Python scripts it falls back to |
 | `live` | scripts for a copy that runs all the time. Builds, tokens and backups in it are not in Git |
 | `docs` | the task chart the tests draw |
 

@@ -657,11 +657,9 @@ final class Store {
         let se = try session(sessionId)
         if se.parent.isEmpty { return try Rex.show(se) }
         guard let file = record(se), isFile(file) else { throw Problem(404, "The record of this helper is not on this computer") }
-        let watcher = ((dataDir as NSString).deletingLastPathComponent) + "/hooks/watch.py"
-        if !isFile(watcher) { throw Problem(500, "hooks/watch.py is missing beside the board's data") }
         var short = sessionId.after(last: ".")
         if short.hasPrefix("agent-") { short.removeFirst(6) }
-        try Rex.follow("helper " + short.take(8), watcher, file)
+        try Rex.follow("helper " + short.take(8), file)
     }
 
     /** Hands a session what is waiting for it, once. */

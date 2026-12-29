@@ -9,7 +9,6 @@ Add a line here when something new comes up; move it when it is done.
 
 ## Still to do: suggested
 
-- Switch the live door to the Swift one (`live/door-engine`): built and checked against the Python door, waiting for your yes
 - Swift board on Windows: the socket code would have to be written for Winsock. Say if you want it
 - Small flaw in the full board's Agents window: at its bottom edge a strip of the page behind shows through
 
@@ -139,3 +138,12 @@ Add a line here when something new comes up; move it when it is done.
 - Random-step test: 20 runs of 400 random steps, which found a real bug
 - State chart of a task, drawn by the tests, in `docs/task-states.md`
 - Both projects are in git with a README that says how it all works
+
+## Done: everything that runs all day is Swift (2026-12-28)
+
+- The live door is the Swift one. Its signed-out answers were checked on the live ports and the sign-in record is untouched; the fall-back to the Python door was tried with a stand-in
+- The session hook, the lease hook, the alerts and the follow view are commands of the Swift board (`board hook session`, `board hook lease`, `board alert`, `board watch`). Compared with the Python scripts: the same report for 313 session records, the same 17 sessions on two test boards, the same refusals for a held file, the same notices, alerts and follow view
+- The mailbox is a Swift program (`agent-post/swift`). It passes the mailbox's 35 tests on macOS and Linux, answered 236 commands like the Python one but for one refusal worded differently, and leaves a byte-for-byte identical file, also after `train` and `gc` on a copy of the real mail
+- The mail page is served by the Swift mailbox: 63 requests to both pages, no difference
+- Claude Code's hooks call `hooks/run`, which starts the Swift program and falls back to the Python script when there is no Swift build
+- The Python scripts and the Kotlin server stay as fall-backs. Not Swift: the pages, the full board's page (Kotlin for the browser), the watchdog script, the test scripts

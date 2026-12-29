@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts the agent board (8790), the post page (8791) and the door (8792, 8793) again if one of them has stopped. It never stops anything.
-# It also runs hooks/alert.py every five minutes, which writes to the owner's inbox when work stalls or an agent goes silent.
+# It also runs `board alert` every five minutes (hooks/alert.py without the Swift board), which writes to the owner's inbox when work stalls or an agent goes silent.
 # The door is started only when live/door.address names the address it listens on.
 # Start it from a terminal, not from launchd: macOS does not let a launchd job into ~/Documents without a click at the Mac.
 #   nohup ~/Documents/git/agent-board/live/keepalive.sh >/dev/null 2>&1 &
@@ -24,9 +24,16 @@ while true; do
       (cd "$B" && PORT=8790 nohup live/server/bin/server >> data/server.log 2>&1 &)
     fi
   fi
-  if ! up http://127.0.0.1:8791/ && ! pgrep -f "post serve" >/dev/null; then
+  # The mail page: `post serve`, which is the Swift program once agent-post/swift/build.sh has built it. If that one does not answer, the Python one is started.
+  if ! up http://127.0.0.1:8791/ && ! pgrep -f "post(\.py)? serve" >/dev/null; then
     echo "$(date '+%F %T') post page was down: starting it" >> "$LOG"
-    (cd "$P" && nohup /usr/bin/python3 ./post serve >/dev/null 2>&1 &)
+    (cd "$P" && nohup ./post serve >/dev/null 2>&1 &)
+    sleep 3
+    if ! up http://127.0.0.1:8791/; then
+      echo "$(date '+%F %T') the post page did not answer: starting the python one instead" >> "$LOG"
+      pkill -f "agent-post/live/pos[t] serve"
+      (cd "$P" && POST_ENGINE=python nohup ./post serve >/dev/null 2>&1 &)
+    fi
   fi
   # The door can only listen while its address exists: off the VPN it is tried again every round, and says so once an hour.
   # live/door-engine says which door runs: "swift" (live/board-swift door) or anything else for live/remote.py.
@@ -49,6 +56,9 @@ while true; do
   fi
   # Every five minutes: write to the owner's inbox about what has gone wrong since the last look.
   T=$(date +%s)
-  if [ $((T - ${ALERTED:-0})) -ge 300 ]; then ALERTED=$T; /usr/bin/python3 "$B/hooks/alert.py" >/dev/null 2>&1; fi
+  if [ $((T - ${ALERTED:-0})) -ge 300 ]; then
+    ALERTED=$T
+    if [ -x "$B/live/board-swift" ]; then "$B/live/board-swift" alert >/dev/null 2>&1; else /usr/bin/python3 "$B/hooks/alert.py" >/dev/null 2>&1; fi
+  fi
   sleep 20
 done

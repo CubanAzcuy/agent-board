@@ -1,0 +1,6 @@
+#!/bin/sh
+# What Claude Code runs as a hook: `hooks/run session` and `hooks/run lease`.
+# It is the Swift board's own program when that has been built (live/board-swift), and the Python script of the same name when not.
+B=$(cd "$(dirname "$0")/.." && pwd)
+if [ -x "$B/live/board-swift" ]; then exec "$B/live/board-swift" hook "$1"; fi
+exec /usr/bin/python3 "$B/hooks/$1.py"

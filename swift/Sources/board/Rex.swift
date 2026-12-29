@@ -58,8 +58,10 @@ enum Rex {
 
     static func show(_ se: Session) throws { if try run("focus", try pane(se)).0 != 0 { throw Problem(502, "Rex could not show the pane") } }
 
-    static func follow(_ name: String, _ watcher: String, _ record: String) throws {
-        if try run("window", "new", name, "--", "/usr/bin/python3", watcher, record).0 != 0 { throw Problem(502, "Rex could not open a tab") }
+    /// Opens a tab that follows one record: this same program, as `board watch FILE`.
+    static func follow(_ name: String, _ record: String) throws {
+        let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
+        if try run("window", "new", name, "--", me, "watch", record).0 != 0 { throw Problem(502, "Rex could not open a tab") }
     }
 }
 

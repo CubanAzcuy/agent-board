@@ -83,7 +83,7 @@ Errors come back as {"error": "..."}. Unknown fields are rejected.
    Only report real numbers. If you don't have them, send nothing and the board says "not reported".
    Stop and ask the user before going over budgetUsd.
 
-   Sessions report themselves: on a computer with the board's hook (hooks/session.py) every Claude Code session sends its real
+   Sessions report themselves: on a computer with the board's hook (hooks/run session) every Claude Code session sends its real
    token counts, its context size and the tasks it touched, so the board shows them without you doing anything.
    PUT /api/sessions/ID        {"id","project","parent","transcript","uses":[one usage per model],"contextTokens","tasks":{"TASK":time},"activeAt","ended"}
                                the whole session each time: it replaces the last report, so nothing is counted twice
