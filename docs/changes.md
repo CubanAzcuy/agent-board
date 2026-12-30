@@ -148,6 +148,11 @@ Add a line here when something new comes up; move it when it is done.
 - Claude Code's hooks call `hooks/run`, which starts the Swift program and falls back to the Python script when there is no Swift build
 - The Python scripts and the Kotlin server stay as fall-backs. Not Swift: the pages, the full board's page (Kotlin for the browser), and a few launchers of about five lines
 
+## Done: an alert is not repeated for the same trouble (2026-12-30)
+
+- The owner's inbox held 80 alerts, 27 of them "Run SMA has stalled": a run that moved for a minute and stalled again counted as new each time, and so did a silent agent with each new message
+- `board alert` now remembers what it said for six hours after it stops being true. Tried against a stand-in board: one mail for a run that stalls, clears and stalls again, and a second only after it was forgotten
+
 ## Done: roles in the mailbox (2026-12-29)
 
 - An inbox can hold a role (`post join ROLE`). A `ready` for a commit comes only from `code`, a `result` only from another role, and `post status COMMIT` says where each required role stands: waiting, passed, failed or stale

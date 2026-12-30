@@ -407,7 +407,7 @@ private func wrongNow() -> [(key: String, subject: String, body: String)]? {
             // The same rule as the mail page: mail came since it last looked, and that was over half an hour ago.
             let name = str(a["name"]), newest = num(a["newest"])
             if name != owner && num(a["unread"]) > 0 && num(a["seen"]) >= 1800 && newest > 0 && num(a["seenAt"]) < newest {
-                add("silent \(name) \(newest)", "\(name) is not checking its mail", "\(num(a["unread"])) unread, and it last looked \(num(a["seen"]) / 60) min ago.")
+                add("silent \(name)", "\(name) is not checking its mail", "\(num(a["unread"])) unread, and it last looked \(num(a["seen"]) / 60) min ago.")
             }
         }
     }
@@ -418,8 +418,15 @@ private func alert(dry: Bool) {
     guard let now = wrongNow() else { return }
     let keptPath = environment["ALERT_KEPT"] ?? NSHomeDirectory() + "/Library/Caches/agent-board/alerts.json"
     // The first run: what is wrong already is noted, not sent, so starting this does not flood the inbox.
-    let told = FileManager.default.contents(atPath: keptPath).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String] }.map(Set.init)
-    let new = told == nil ? [] : now.filter { !told!.contains($0.key) }
+    // What was said is remembered with the time it was last true, and for six hours after it stops:
+    // a run that moves for a minute and stalls again is the same trouble, not a new one.
+    let at = Date().timeIntervalSince1970, memory = Double(environment["ALERT_MEMORY_S"] ?? "") ?? 6 * 3600
+    var told: [String: Double]?
+    if let d = FileManager.default.contents(atPath: keptPath), let j = try? JSONSerialization.jsonObject(with: d) {
+        if let list = j as? [String] { told = Dictionary(list.map { ($0, at) }) { a, _ in a } }       // the older form: a plain list
+        else if let dict = j as? [String: NSNumber] { told = dict.mapValues { $0.doubleValue } }
+    }
+    let new = told == nil ? [] : now.filter { told![$0.key] == nil }
     let sending = Array(new.prefix(8))
     for item in sending {
         if dry { print(item.subject, "|", item.body) }
@@ -428,10 +435,11 @@ private func alert(dry: Bool) {
     if dry { return }
     if !sending.isEmpty { push(sending.map { $0.key }) }
     try? FileManager.default.createDirectory(atPath: parent(keptPath), withIntermediateDirectories: true)
-    // Only what was said and still lasts is kept: what was held back this round is said in the next.
-    let all = Set(now.map { $0.key })
-    let keep = all.intersection((told ?? all).union(sending.map { $0.key }))
-    if let d = try? JSONSerialization.data(withJSONObject: keep.sorted()) { try? d.write(to: URL(fileURLWithPath: keptPath), options: .atomic) }
+    // What was held back this round is not kept, so it is said in the next.
+    var keep = (told ?? [:]).filter { at - $0.value < memory }
+    let said = Set(sending.map { $0.key })
+    for item in now where told == nil || told![item.key] != nil || said.contains(item.key) { keep[item.key] = at }
+    if let d = try? JSONSerialization.data(withJSONObject: keep, options: [.sortedKeys]) { try? d.write(to: URL(fileURLWithPath: keptPath), options: .atomic) }
 }
 
 // ---- following one record
