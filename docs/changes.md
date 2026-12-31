@@ -168,3 +168,14 @@ Add a line here when something new comes up; move it when it is done.
 - The board's own HTTP client stops reading once an answer is whole. Before, it waited for the server to close the connection, which the Kotlin server does late
 - The Kotlin fall-back in `live/server` was built again, so its guide says the same as the Swift one
 - The mailbox's 35 tests are Swift (`swift test` in `agent-post/swift`) and replace `test_post.py`. They pass on macOS and Linux, and against the Python mailbox too
+
+## Done: the planner, a protected branch and roles in the Python mailbox (2026-12-31)
+
+- The planner is a program: `post task` sends a task from the inbox that holds `plan`, and refuses it while the project's limits say no (free disk, sessions with a task, builds, a device in use, files another task has). `post done` cleans up and closes, and `post plan` shows every task with what it waits on
+- `--board RUN` puts a task on the board too. Tried against a board on a spare port: queued when sent, running when its session read it, 70% at ready, done with a result when the planner closed it
+- A branch listed under `protected` in `post-roles.json` takes only a commit every required role has passed. Tried with real git: a session's commit on it, a move to a commit that had not passed or had failed, and a delete were refused; the move went through once the commit passed. A person is not asked, and a session that sets out to get round it can: that needs the rule at the hosted repository
+- The Python fall-back has roles, `status`, the commit check and the branch check; the planner is Swift only
+- The mail page has a table "Tasks in flight"
+- 44 tests pass in Swift; 42 pass against the Python mailbox, with the 2 planner tests skipped. Not run on Linux this time: the virtual machine was in use
+- Both tool projects have a `post-roles.json` and the commit check. No branch is protected, and nobody holds a role in them yet, so nothing is refused today
+- The board runs the build with the alert memory (restarted 2026-12-31; back in 26 seconds)

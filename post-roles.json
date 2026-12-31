@@ -1,0 +1,14 @@
+{
+  "required": ["test", "review"],
+  "limits": { "freeDiskGB": 40, "sessions": 4, "builds": 1 },
+  "protected": [],
+  "rules": ["Try the board, the door and the watchdog only on spare ports with stand-in folders: the live ones hold real sessions.", "Never send \"hard\": true to a board that holds real sessions.", "Commit only when the owner asks. Never push."],
+  "roles": {
+    "plan":      { "write": [] },
+    "code":      { "write": ["swift/Sources/**", "swift/Plugins/**", "swift/Package.swift", "swift/*.sh", "server/src/main/**", "shared/src/commonMain/**", "app/src/commonMain/**", "app/src/wasmJsMain/**", "app/src/jvmMain/**", "hooks/**", "live/**", "board", "*.kts", "*/build.gradle.kts", "gradle/**", "gradle.properties", "gradlew", "kotlin-js-store/**"] },
+    "test":      { "write": ["server/src/test/**", "shared/src/commonTest/**", "swift/Tests/**", "docs/leases.tla", "docs/leases.cfg"] },
+    "docs":      { "write": ["*.md", "docs/*.md"] },
+    "review":    { "write": [] },
+    "challenge": { "write": [] }
+  }
+}
