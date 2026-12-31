@@ -21,6 +21,7 @@ audio { width:90%; display:block; margin:30px auto; }
 .page pre { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; overflow:auto; font:13px/1.5 ui-monospace, Menlo, monospace; }
 .page code { font:0.92em ui-monospace, Menlo, monospace; background:var(--panel); border-radius:4px; }
 .page table { border-collapse:collapse; display:block; overflow:auto; } .page td, .page th { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; }
+.page img { max-width:100%; vertical-align:middle; } .page img[width] { height:auto; }
 .page blockquote { margin:8px 0; padding:4px 14px; border-left:4px solid var(--line); }
 table.code { border-collapse:collapse; font:13px/1.55 ui-monospace, Menlo, monospace; min-width:100%; }
 table.code td { padding:0 8px; vertical-align:top; white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -37,23 +38,61 @@ const BIG = 50 * 1000 * 1000;
 const mb = n => n < 1e6 ? Math.max(1, Math.round(n / 1000)) + " KB" : (n / 1e6).toFixed(1) + " MB";
 const note = text => $("main").replaceChildren(el("p", "note", text));
 
-// Markdown, built as elements: headings, lists, tables, quotes, code, rules and the usual marks. Only web links open.
+// Markdown, built as elements: headings, lists, tables, quotes, code, rules, pictures and the usual marks. Only web links open.
+// Pictures come from the document's own folder only; one on the web is not fetched, only linked.
+let folder = "";    // the address the document's own folder is read from, set before a page is drawn
+const web = to => /^https?:\/\//i.test(to);
+function anchor(into, label, to) {
+  const a = el("a", "", label); a.href = to; a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.cssText = "display:inline;min-height:0;padding:0"; into.append(a);
+  return a;
+}
+// The address of a picture beside or below the document, or null: no other folder, no other scheme.
+function beside(src) {
+  if (/^([a-z][a-z0-9+.-]*:|[\/\\])/i.test(src)) return null;
+  let parts;
+  try { parts = src.split(/[?#]/)[0].split("/").map(decodeURIComponent).filter(p => p && p !== "."); } catch (e) { return null; }
+  return parts.length && !parts.some(p => p.startsWith(".")) ? folder + "/" + parts.map(encodeURIComponent).join("/") : null;
+}
+function picture(into, alt, src, to, width, height) {
+  const words = alt || "picture";
+  if (/^(https?:)?\/\//i.test(src)) {
+    anchor(into, words + " (picture on the web)", src.startsWith("//") ? "https:" + src : src);
+    if (to && web(to)) { into.append(" "); anchor(into, "(link)", to); }
+    return;
+  }
+  const from = beside(src), missing = () => words + " (picture not shown: " + src.slice(0, 200) + ")";
+  if (!from) return into.append(missing());
+  const img = el("img"); img.alt = alt; img.title = alt;
+  if (/^\d+$/.test(width || "")) img.width = width;
+  if (/^\d+$/.test(height || "")) img.height = height;
+  img.onerror = () => img.replaceWith(missing());
+  img.src = from;
+  (to && web(to) ? anchor(into, "", to) : into).append(img);
+}
+// The attributes of an <img> written in the text, read as text: the tag itself is never made into HTML.
+function attributes(tag) {
+  const found = {};
+  for (const m of tag.slice(4).matchAll(/([^\s=\/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))
+    found[m[1].toLowerCase()] = (m[2] ?? m[3] ?? m[4] ?? "").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+  return found;
+}
 function inline(into, text) {
-  const marks = /`([^`]+)`|\*\*(.+?)\*\*|~~(.+?)~~|!?\[([^\]]*)\]\(([^)\s]+)[^)]*\)|(?<![\w*])\*([^*\s][^*]*)\*(?!\w)|(https?:\/\/[^\s<>)]+)/g;
+  const marks = /`(?<code>[^`]+)`|\*\*(?<strong>.+?)\*\*|~~(?<struck>.+?)~~|\[!\[(?<boxAlt>[^\]]*)\]\(\s*(?:<(?<boxAngle>[^>]*)>|(?<boxSrc>[^)\s]+))[^)]*\)\]\((?<boxTo>[^)\s]+)[^)]*\)|!\[(?<alt>[^\]]*)\]\(\s*(?:<(?<angle>[^>]*)>|(?<src>[^)\s]+))[^)]*\)|(?<tag><[iI][mM][gG]\s(?:[^>"']|"[^"]*"|'[^']*')*>)|\[(?<label>[^\]]*)\]\((?<to>[^)\s]+)[^)]*\)|(?<![\w*])\*(?<em>[^*\s][^*]*)\*(?!\w)|(?<url>https?:\/\/[^\s<>)]+)/g;
   let at = 0, m;
-  const link = (label, to) => {
-    if (!/^https?:\/\//.test(to)) return into.append(label + " (" + to + ")");
-    const a = el("a", "", label); a.href = to; a.target = "_blank"; a.rel = "noopener noreferrer"; a.style.cssText = "display:inline;min-height:0;padding:0"; into.append(a);
-  };
+  const link = (label, to) => web(to) ? anchor(into, label, to) : into.append(label + " (" + to + ")");
   const wrap = (tag, inner) => { const e = el(tag); inline(e, inner); into.append(e); };
   while ((m = marks.exec(text))) {
     into.append(text.slice(at, m.index)); at = marks.lastIndex;
-    if (m[1] != null) into.append(el("code", "", m[1]));
-    else if (m[2] != null) wrap("strong", m[2]);
-    else if (m[3] != null) wrap("s", m[3]);
-    else if (m[5] != null) link(m[4] || m[5], m[5]);
-    else if (m[6] != null) wrap("em", m[6]);
-    else link(m[7], m[7]);
+    const g = m.groups;
+    if (g.code != null) into.append(el("code", "", g.code));
+    else if (g.strong != null) wrap("strong", g.strong);
+    else if (g.struck != null) wrap("s", g.struck);
+    else if (g.boxAlt != null) picture(into, g.boxAlt, g.boxAngle ?? g.boxSrc, g.boxTo);
+    else if (g.alt != null) picture(into, g.alt, g.angle ?? g.src);
+    else if (g.tag != null) { const a = attributes(g.tag); picture(into, a.alt || "", a.src || "", null, a.width, a.height); }
+    else if (g.to != null) link(g.label || g.to, g.to);
+    else if (g.em != null) wrap("em", g.em);
+    else link(g.url, g.url);
     // wrap() calls this again with a pattern of its own, so this one is where it was.
   }
   into.append(text.slice(at));
@@ -117,6 +156,7 @@ function code(text, at, diff) {
 }
 
 function show(d, base) {
+  folder = base;
   document.title = d.name;
   $("name").textContent = d.name + (d.line ? ", line " + d.line : "");
   $("path").textContent = d.path + (d.size ? "  (" + mb(d.size) + ")" : "");

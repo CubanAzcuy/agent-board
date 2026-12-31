@@ -264,6 +264,12 @@ func compare(_ args: [String]) -> Never {
     for rest in ["page.html", "style.css", "sub/a.png", "secret.txt", ".env", "sub/out.png", "sub/none.png", "sub", "..%2F..%2Fetc%2Fhosts", "sub/%2e%2e/%2e%2e/a.png", "notes.md"] {
         same("GET", "/api/view/run/\(rc)/1/\(rest)")
     }
+    // A Markdown page: the pictures in its folder and nothing else, judged by where a link leads.
+    for (name, to) in [("sub/in.png", "../secret.txt"), ("sub/page.png", "../page.html"), ("sub/same.png", "a.png"), ("sub/hidden.png", "../.env")] { symlink(to, folder + "/" + name) }
+    try? "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".write(toFile: folder + "/sub/b.svg", atomically: true, encoding: .utf8)
+    for rest in ["sub/a.png", "sub/same.png", "sub/b.svg", "sub/in.png", "sub/page.png", "sub/hidden.png", "sub/out.png", "sub/none.png", "page.html", "a.js", "secret.txt", ".env", "sub/%2e%2e/sub/a.png"] {
+        same("GET", "/api/view/run/\(rc)/0/\(rest)")
+    }
     same("GET", "/api/view/run/\(rc)/6/a.js")
     same("GET", "/api/view/run/\(rc)/0/style.css")
     same("GET", "/api/view/run/NOPE/0")

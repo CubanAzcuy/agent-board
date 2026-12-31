@@ -198,3 +198,7 @@ Add a line here when something new comes up; move it when it is done.
 - Through the door, a file in a page's folder now opens whatever its name: with a space, with letters outside plain English, or in a folder called `files`
 - A link inside a page's folder is judged by where it leads: no hidden file and no other kind of file that way
 - A file of no known kind that is not text offers itself for download again
+
+## Fixed: pictures in Markdown documents (2026-12-31)
+
+- A listed Markdown file now draws its pictures, both `![..](..)` and `<img>`, from its own folder and below, on the computer and through the door. Only picture files, with the same rules as for an HTML page's folder. A picture on the web is not fetched: its words are shown as a link
