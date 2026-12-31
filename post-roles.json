@@ -1,6 +1,6 @@
 {
   "required": ["test", "review"],
-  "limits": { "freeDiskGB": 40, "sessions": 4, "builds": 1 },
+  "limits": { "freeDiskGB": 35, "sessions": 4, "builds": 1 },
   "protected": [],
   "rules": ["Try the board, the door and the watchdog only on spare ports with stand-in folders: the live ones hold real sessions.", "Never send \"hard\": true to a board that holds real sessions.", "Commit only when the owner asks. Never push."],
   "roles": {
