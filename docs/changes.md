@@ -192,3 +192,9 @@ Add a line here when something new comes up; move it when it is done.
 - Only listed paths are opened, and for a listed HTML page the pictures and styles in its own folder. No `..`, no hidden files, no link that leads outside, never keys or sign-in records. A page's own scripts run only in a frame cut off from the board's address, with no calls out; a page with scripts does not get its folder's pictures and styles through the door
 - This now works through the door too, which before refused all reading of files. In exchange the door refuses any change that lists a file or document, so a sign-in from outside can't add a path and then read it
 - Video and sound are sent in pieces of 4 MB; a file over 50 MB is not loaded by itself
+
+## Fixed: the viewer, after its review (2026-12-31)
+
+- Through the door, a file in a page's folder now opens whatever its name: with a space, with letters outside plain English, or in a folder called `files`
+- A link inside a page's folder is judged by where it leads: no hidden file and no other kind of file that way
+- A file of no known kind that is not text offers itself for download again
