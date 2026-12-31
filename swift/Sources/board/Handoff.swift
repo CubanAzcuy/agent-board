@@ -23,6 +23,11 @@ func handoff(_ v: RunView, _ sessions: [SessionView], _ now: Int64) -> String {
     line("Written by the agent board on \(at(now)) from run `\(run.id)`. Nothing here is from memory: each line is a task, a log line or a count on the board."); line()
     if !run.goal.isBlank { line("## What was wanted"); line(); line(run.goal.trimmed); line() }
     if !run.notDoing.isBlank { line("## Decided against"); line(); line(run.notDoing.trimmed); line() }
+    if !run.docs.isEmpty {
+        line("## Documents"); line()
+        for d in run.docs { line("- \(d.label.isEmpty ? (d.path as NSString).lastPathComponent : d.label): `\(d.path)`") }
+        line()
+    }
     line("## Where it stands"); line()
     if !run.stopped.isEmpty { line("**Stopped** on \(at(run.stoppedAt))\(run.stoppedBy.isEmpty ? "" : " by \(run.stoppedBy)"): \(run.stopped) Nothing new starts until you let it go on."); line() }
     if v.summary.stalled { line("**Nobody is working on it**, though work is left that does not wait for you."); line() }

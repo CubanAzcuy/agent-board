@@ -14,7 +14,8 @@ import zlib
 //
 // Kept in remote.auth.json (readable by the owner only): the password as a salted PBKDF2 hash, never the password;
 // the authenticator key; a hash of each sign-in, never the cookie. It is plain HTTP: what protects it is the network or
-// the tunnel in front of it. Reading files from the computer's disk is refused here.
+// the tunnel in front of it. From outside, only the files already listed on a task or a run can be read (the board's
+// viewer), and what is listed can't be changed here: otherwise a sign-in could list any file and then read it.
 
 private typealias J = [String: Any]
 private let doorEnv = ProcessInfo.processInfo.environment
@@ -23,9 +24,11 @@ private let authFile = doorEnv["DOOR_AUTH"] ?? doorHome + "/remote.auth.json"
 private let tokenFile = doorEnv["DOOR_TOKEN_FILE"] ?? doorHome + "/remote.token"
 private let namesFile = doorEnv["DOOR_NAMES_FILE"] ?? doorHome + "/door.names"
 private let logFile = doorEnv["DOOR_LOG"] ?? NSHomeDirectory() + "/Library/Logs/agent-door.log"
-private let passedOn = ["content-type": "Content-Type", "accept": "Accept", "accept-encoding": "Accept-Encoding"]
+private let passedOn = ["content-type": "Content-Type", "accept": "Accept", "accept-encoding": "Accept-Encoding", "range": "Range"]
 private let passedBack = ["content-encoding": "Content-Encoding", "cache-control": "Cache-Control", "x-content-type-options": "X-Content-Type-Options", "etag": "ETag",
-                          "last-modified": "Last-Modified", "vary": "Vary"]
+                          "last-modified": "Last-Modified", "vary": "Vary",
+                          "content-security-policy": "Content-Security-Policy", "referrer-policy": "Referrer-Policy", "content-range": "Content-Range",
+                          "accept-ranges": "Accept-Ranges", "content-disposition": "Content-Disposition"]
 private let rounds = 600_000
 private let stay = 30.0 * 86400
 private let doorLock = NSLock()
@@ -370,6 +373,13 @@ private struct Door {
         if kind == .board && Array(parts.prefix(2)) == ["api", "sessions"] && (r.method == "PUT" || Array(parts.suffix(2)) == ["notes", "take"]) {
             return say(403, "{\"error\":\"Only a session on the computer the board runs on can do this\"}")
         }
+        // Which files can be read is decided on the computer itself.
+        if kind == .board && r.method == "PATCH" {
+            guard let sent = (try? JSONSerialization.jsonObject(with: r.body)) as? J else { return say(400, "{\"error\":\"Bad JSON\"}", kind: "application/json") }
+            if sent["files"] != nil || sent["docs"] != nil {
+                return say(403, "{\"error\":\"Files and documents can only be listed on the computer the board runs on\"}", kind: "application/json")
+            }
+        }
         // The mail page reads, and does the two things its owner can do there: mark as read and answer.
         if kind == .mail && r.method != "GET" && !(r.method == "POST" && ["/api/read", "/api/answer"].contains(path)) {
             return say(405, "the mail page only reads, marks as read and answers")
@@ -384,7 +394,7 @@ private struct Door {
         var data = got.body
         // Over a slow line the size counts. What the inner server did not pack is packed here.
         let sentKind = (got.headers["content-type"] ?? "").before(first: ";").trimmed
-        if data.count > 1000, got.headers["content-encoding"] == nil, (r.headers["accept-encoding"] ?? "").contains("gzip"),
+        if got.code == 200, data.count > 1000, got.headers["content-encoding"] == nil, (r.headers["accept-encoding"] ?? "").contains("gzip"),
            sentKind.hasPrefix("text/") || ["application/json", "application/wasm", "image/svg+xml"].contains(sentKind), let packed = gzipped(data) {
             data = packed
             back["Content-Encoding"] = "gzip"

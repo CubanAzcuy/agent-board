@@ -145,6 +145,14 @@ func api(_ q: Request, _ parts: [String]) throws -> Response {
             return .empty
         default: break
         }
+    // The viewer: a listed file of a task, or a document of a run. Like files, only on a board on your own computer.
+    case ("GET", "view", 4...) where p(1) == "task" || p(1) == "run":
+        if token != nil { throw Problem(403, "Files can only be read when the board runs on your own computer") }
+        let path: String, line: Int?
+        if p(1) == "task" { let (f, full) = try store.listedFile(store.taskId(p(2)), Int(p(3))); path = full; line = f.line }
+        else { path = try store.listedDoc(store.runId(p(2)), Int(p(3))).1; line = nil }
+        if n == 4 { return .json(store.docView(path, line)) }
+        return try docFile(path, Array(parts.dropFirst(4)), q.headers["range"])
     case ("PATCH", "tasks", 2): return .json(try store.patch(store.taskId(p(1)), body(), apis()))
     default: break
     }

@@ -38,6 +38,10 @@ enum Priority: String, Codable, Comparable {
 }
 
 struct WorkLink: Codable, Equatable { var label: String; var url: String }
+/// A document of a run, shown at its top: a file on the board's computer.
+struct RunDoc: Codable, Equatable { var path: String; @Default<Str> var label: String = "" }
+/// A listed file or document as the viewer asks for it. Text comes with it; anything else is fetched from .../raw.
+struct DocView: Codable { var name = ""; var path = ""; var kind = ""; var size: Int64 = 0; var line: Int?; var text = ""; var more = false; var problem = ""; var diff: String?; var diffNote = ""; var scripts = false }
 struct TaskFile: Codable, Equatable { var path: String; @Default<Str> var note: String = ""; var line: Int? }
 struct FileView: Codable { var text = ""; var more = false; var problem = ""; var diff: String?; var diffNote = "" }
 struct LogLine: Codable, Equatable { var at: Int64; var text: String }
@@ -93,6 +97,7 @@ struct Run: Codable, Equatable {
     @Default<Str> var stoppedBy: String = ""
     var stoppedAt: Int64?
     @Default<Str> var notDoing: String = ""
+    @Default<List<RunDoc>> var docs: [RunDoc] = []
 }
 
 struct StopRun: Codable { var reason: String; @Default<Str> var by: String = "" }
@@ -258,8 +263,8 @@ struct NewRun: Body {
     @Default<Str> var notDoing: String = ""
 }
 struct RunPatch: Body {
-    static let keys: Set<String> = ["name", "goal", "code", "notDoing"]
-    var name: String?; var goal: String?; var code: String?; var notDoing: String?
+    static let keys: Set<String> = ["name", "goal", "code", "notDoing", "docs"]
+    var name: String?; var goal: String?; var code: String?; var notDoing: String?; var docs: [RunDoc]?
 }
 struct NewTask: Body {
     static let keys: Set<String> = ["key", "title", "info", "needs", "deps", "agent", "model", "estimateMin", "priority", "area", "reviews"]

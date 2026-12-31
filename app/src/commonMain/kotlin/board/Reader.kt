@@ -9,6 +9,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import io.ktor.http.HttpMethod
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.serializer
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -23,6 +29,44 @@ import org.jetbrains.compose.resources.Font
 
 /** Something to read full screen. [diff] is null when there is nothing to compare. */
 data class Doc(val title: String, val path: String, val text: String, val language: String, val line: Int? = null, val diff: String? = null, val diffNote: String = "", val more: Boolean = false)
+
+/**
+ * Opens a listed file of a task ([kind] "task") or a document of a run ("run"). Text and Markdown are read here;
+ * anything a canvas can't draw opens in the board's viewer page, at once, so the browser doesn't take it for a pop-up.
+ */
+fun openListed(client: BoardClient, scope: CoroutineScope, uri: UriHandler, kind: String, id: String, index: Int, path: String, onRead: (Doc) -> Unit, onProblem: (String) -> Unit) {
+    val page = "$boardUrl/view.html?$kind=$id&n=$index"
+    if (docKind(path) !in listOf("text", "markdown")) return uri.openUri(page)
+    scope.launch {
+        client.send(HttpMethod.Get, "/api/view/$kind/$id/$index")?.let {
+            val v = boardJson.decodeFromString(serializer<DocView>(), it)
+            onProblem(v.problem)
+            val line = if (kind == "task") v.line else null
+            if (v.problem.isEmpty()) onRead(Doc(v.name, path, v.text, v.name.substringAfterLast('.', ""), line, v.diff, v.diffNote, v.more))
+        }
+    }
+}
+
+/** The documents of the runs shown, above their tasks. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RunDocs(client: BoardClient, runs: List<Run>, modifier: Modifier = Modifier) {
+    val c = LocalColors.current
+    val scope = rememberCoroutineScope()
+    val uri = LocalUriHandler.current
+    var doc by remember { mutableStateOf<Doc?>(null) }
+    var problem by remember { mutableStateOf("") }
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        runs.filter { it.docs.isNotEmpty() }.forEach { run ->
+            Text("${run.code} documents", color = c.muted, fontSize = 13.sp)
+            run.docs.forEachIndexed { i, d ->
+                TextButton({ problem = ""; openListed(client, scope, uri, "run", run.id, i, d.path, { doc = it }) { problem = it } }) { Text(d.label.ifBlank { d.path.substringAfterLast('/') }) }
+            }
+        }
+        if (problem.isNotEmpty()) Text(problem, color = c.bad, fontSize = 14.sp)
+    }
+    doc?.let { Reader(it) { doc = null } }
+}
 
 @Composable
 private fun mono() = FontFamily(Font(Res.font.mono_regular), Font(Res.font.mono_bold, FontWeight.Bold))
@@ -39,8 +83,6 @@ fun Reader(doc: Doc, onClose: () -> Unit) {
     val c = LocalColors.current
     val markdown = doc.language.lowercase() in listOf("md", "markdown")
     var tab by remember(doc) { mutableStateOf(if (markdown) Tab.Page else Tab.Code) }
-    // A page has no line numbers, so asking for a line opens the source at that line.
-    LaunchedEffect(doc) { if (markdown && doc.line != null) tab = Tab.Code }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().padding(12.dp), shape = RoundedCornerShape(12.dp), color = c.panel, contentColor = c.ink, border = BorderStroke(1.dp, c.line)) {
             Column {

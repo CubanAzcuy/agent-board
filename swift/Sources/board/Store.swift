@@ -88,6 +88,11 @@ final class Store {
             if let g = p.goal { r.goal = g.trimmed }
             if let c = p.code { r.code = try checkCode(c, s.runs.filter { $0.id != id }) }
             if let n = p.notDoing { r.notDoing = n.trimmed }
+            if let docs = p.docs {
+                if docs.count > 20 { throw Problem(400, "At most 20 documents on a run") }
+                if let d = docs.first(where: { !$0.path.hasPrefix("/") && !$0.path.hasPrefix("~/") }) { throw Problem(400, "Use the full file path, not '\(d.path)'") }
+                r.docs = docs.map { RunDoc(path: $0.path, label: $0.label.trimmed.take(80)) }
+            }
             s.runs = s.runs.map { $0.id == id ? r : $0 }
             return r
         }
@@ -516,11 +521,21 @@ final class Store {
         let files = try task(read(), id).files
         guard let index, files.indices.contains(index) else { throw Problem(404, "No such file on this task") }
         let f = files[index]
-        return (f, f.path.hasPrefix("~/") ? NSHomeDirectory() + String(f.path.dropFirst(1)) : f.path)
+        return (f, fullPath(f.path))
     }
 
-    func viewFile(_ id: String, _ index: Int?) throws -> FileView {
-        let (_, path) = try listedFile(id, index)
+    /** A run's documents can be reached the same way, by position. */
+    func listedDoc(_ runId: String, _ index: Int?) throws -> (RunDoc, String) {
+        let docs = try run(read(), runId).docs
+        guard let index, docs.indices.contains(index) else { throw Problem(404, "No such document on this run") }
+        return (docs[index], fullPath(docs[index].path))
+    }
+
+    private func fullPath(_ path: String) -> String { path.hasPrefix("~/") ? NSHomeDirectory() + String(path.dropFirst(1)) : path }
+
+    func viewFile(_ id: String, _ index: Int?) throws -> FileView { textOf(try listedFile(id, index).1) }
+
+    func textOf(_ path: String) -> FileView {
         if holdsSecrets(path) { return FileView(problem: "The board doesn't show keys, passwords or sign-in records") }
         if isDir(path) { return FileView(problem: "This is a folder") }
         if !isFile(path) { return FileView(problem: "This file doesn't exist") }
@@ -785,7 +800,7 @@ final class Store {
 private let SECRET_FOLDERS = [".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", ".config/gh", ".config/gcloud", ".config/op",
                               "Library/Keychains", "Library/Cookies", "Library/Application Support/com.apple.TCC"]
 private let SECRET_NAMES: Set<String> = [".netrc", ".npmrc", ".pypirc", ".git-credentials", ".claude.json", "credentials", "credentials.json", ".credentials.json",
-                                         "remote.auth.json", "remote.token", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ed25519_sk", "id_ecdsa_sk"]
+                                         "remote.auth.json", "remote.token", "push.topic", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ed25519_sk", "id_ecdsa_sk"]
 private let SECRET_ENDINGS = [".pem", ".key", ".p12", ".pfx", ".keychain", ".keychain-db", ".kdbx", ".jks", ".keystore"]
 
 /** True for a file that is a key, a password store or a sign-in record. The real place is judged, so a link to such a file is no way round. */

@@ -50,6 +50,7 @@ fun App() = BoardTheme {
                         if (client.offline == null) TextButton({ client.error = null }) { Text("Dismiss", color = c.panel) }
                     }
                 }
+                if (board != null && !creating) shown.map { it.run }.let { list -> if (list.any { it.docs.isNotEmpty() }) RunDocs(client, list, Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 2.dp)) }
                 when {
                     board == null -> if (client.offline == null) Text("Loading...", Modifier.padding(gutter))
                     creating || run == null -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(gutter)) {

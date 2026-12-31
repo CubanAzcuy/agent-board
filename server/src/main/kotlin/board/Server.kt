@@ -35,7 +35,8 @@ fun main() {
 
 fun Application.board(store: Store, checks: ApiChecks, token: String?) {
     install(ContentNegotiation) { json(boardJson) }
-    install(Compression) { gzip() }
+    // Not for the viewer's files: packing would break ranges.
+    install(Compression) { gzip { condition { response.headers[HttpHeaders.AcceptRanges] == null } } }
     install(StatusPages) {
         exception<Problem> { call, e -> call.respond(HttpStatusCode.fromValue(e.code), ApiError(e.message!!)) }
         exception<BadRequestException> { call, e -> call.respond(HttpStatusCode.BadRequest, ApiError(e.message ?: "Bad request")) }
@@ -114,6 +115,44 @@ fun Application.board(store: Store, checks: ApiChecks, token: String?) {
             get("/tasks/{id}/files/{index}") {
                 if (token != null) throw Problem(403, "Files can only be read when the board runs on your own computer")
                 call.respond(withContext(Dispatchers.IO) { store.viewFile(store.taskId(call.id()), call.parameters["index"]!!.toIntOrNull()) })
+            }
+            // The viewer: a listed file of a task, or a document of a run. Like files, only on a board on your own computer.
+            fun listed(call: ApplicationCall): Pair<File, Int?> {
+                if (token != null) throw Problem(403, "Files can only be read when the board runs on your own computer")
+                val id = call.parameters["id"]!!
+                val n = call.parameters["n"]!!.toIntOrNull()
+                return when (call.parameters["scope"]) {
+                    "task" -> store.listedFile(store.taskId(id), n).let { it.second to it.first.line }
+                    "run" -> store.listedDoc(store.runId(id), n).second to null
+                    else -> throw Problem(404, "Not found")
+                }
+            }
+            get("/view/{scope}/{id}/{n}") {
+                val (f, line) = listed(call)
+                call.respond(withContext(Dispatchers.IO) { store.docView(f, line) })
+            }
+            get("/view/{scope}/{id}/{n}/{path...}") {
+                val (f, _) = listed(call)
+                val doc = withContext(Dispatchers.IO) { docFile(f, call.parameters.getAll("path").orEmpty(), call.request.header(HttpHeaders.Range)) }
+                doc.headers.forEach { (name, value) -> call.response.header(name, value) }
+                val status = HttpStatusCode.fromValue(doc.code)
+                val source = doc.file
+                if (source == null) call.respond(status, ByteArray(0))
+                else call.respondOutputStream(ContentType.parse(doc.type), status, doc.length) {
+                    withContext(Dispatchers.IO) {
+                        source.inputStream().use { input ->
+                            input.skipNBytes(doc.from)
+                            val piece = ByteArray(262_144)
+                            var left = doc.length
+                            while (left > 0) {
+                                val got = input.read(piece, 0, minOf(left, piece.size.toLong()).toInt())
+                                if (got <= 0) break
+                                write(piece, 0, got)
+                                left -= got
+                            }
+                        }
+                    }
+                }
             }
             // Shows the file in Finder. It never opens it, because opening some files would run them.
             post("/tasks/{id}/files/{index}/reveal") {

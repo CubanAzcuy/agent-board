@@ -28,6 +28,11 @@ fun handoff(v: RunView, sessions: List<SessionView>, now: Long): String = buildS
 
     if (run.notDoing.isNotBlank()) { appendLine("## Decided against"); appendLine(); appendLine(run.notDoing.trim()); appendLine() }
 
+    if (run.docs.isNotEmpty()) {
+        appendLine("## Documents"); appendLine()
+        run.docs.forEach { d -> appendLine("- ${d.label.ifEmpty { d.path.substringAfterLast('/') }}: `${d.path}`") }
+        appendLine()
+    }
     appendLine("## Where it stands")
     appendLine()
     if (run.stopped.isNotEmpty()) { appendLine("**Stopped** on ${at(run.stoppedAt)}${if (run.stoppedBy.isEmpty()) "" else " by ${run.stoppedBy}"}: ${run.stopped} Nothing new starts until you let it go on."); appendLine() }

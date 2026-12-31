@@ -98,6 +98,9 @@ function stateOf(v, now) {
   return ["busy", "Running, " + t.progress + "%" + (t.agent ? ", " + (s ? s.mail || t.agent : t.agent) : "")];
 }
 
+// A listed file or a run's document, opened in the board's viewer.
+function viewLink(kind, id, n, label) { const a = el("a", "link", label); a.href = "/view.html?" + kind + "=" + encodeURIComponent(id) + "&n=" + n; a.target = "_blank"; a.rel = "noopener"; return a; }
+
 function para(box, title, text) { if (!text) return; box.append(el("h3", "", title)); box.append(el("p", "", text)); }
 
 function taskCard(v, now, ask) {
@@ -125,7 +128,14 @@ function taskCard(v, now, ask) {
     para(body, "Description", t.info);
     para(body, "The work", t.result || (t.status === "queued" ? "Not started yet." : "Nothing attached."));
     if (t.links.length) { body.append(el("h3", "", "Links")); for (const l of t.links) { const a = el("a", "link", l.label || l.url); a.href = l.url; a.target = "_blank"; a.rel = "noopener"; body.append(el("p")).append(a); } }
-    if (t.files.length) para(body, "Files to look at", t.files.map(f => f.path || f).join("\n"));
+    if (t.files.length) {
+      body.append(el("h3", "", "Files to look at"));
+      t.files.forEach((f, i) => {
+        const p = el("p"), a = viewLink("task", t.id, i, f.path.split("/").pop() + (f.line ? ", line " + f.line : ""));
+        p.append(a, el("span", "soft", " " + (f.note || f.path)));
+        body.append(p);
+      });
+    }
     const s = v.session;
     if (s) para(body, "Agent", (s.mail || s.id.slice(0, 8)) + (s.repo ? ", " + s.repo + (s.branch ? " @ " + s.branch : "") : "") + ": " + (s.state === "working" ? "working" : s.state === "idle" ? "idle " + mins(s.idleMin) : "closed") + ", context " + k(s.contextTokens) + (s.baseTokens ? " (began with " + k(s.baseTokens) + ")" : ""));
     if (t.log.length > 1) { const d = el("details", "more"); d.append(el("summary", "", "Activity (" + t.log.length + ")")); for (const e of t.log.slice(-15).reverse()) d.append(el("p", "", ago(now, e.at) + ": " + e.text)); body.append(d); }
@@ -150,6 +160,11 @@ function drawBoard(view) {
   for (const r of runs) {
     const flag = r.run.stopped ? "Stopped: " + r.run.stopped : r.summary.stalled ? "Stalled: nothing has moved for half an hour" : "";
     const p = el("p", "", r.run.code + "  " + r.run.name + ": " + r.summary.progress + "% done"); if (flag) p.append(el("span", "state bad", flag)); view.append(p);
+    if (r.run.docs && r.run.docs.length) {
+      const docs = el("p", "", "Documents: ");
+      r.run.docs.forEach((d, i) => docs.append(viewLink("run", r.run.id, i, d.label || d.path.split("/").pop()), "  "));
+      view.append(docs);
+    }
   }
   for (const p of board.problems || []) view.append(el("p", "bad", "Not getting through: " + p));
   const review = by("review");

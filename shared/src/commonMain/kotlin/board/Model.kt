@@ -32,6 +32,20 @@ enum class Priority {
 @Serializable data class TaskFile(val path: String, val note: String = "", val line: Int? = null)
 @Serializable data class FileView(val text: String = "", val more: Boolean = false, val problem: String = "", val diff: String? = null, val diffNote: String = "")
 @Serializable data class LogLine(val at: Long, val text: String)
+/** A document of a run, shown at its top: a file on the board's computer. */
+@Serializable data class RunDoc(val path: String, val label: String = "")
+/** A listed file or document as the viewer asks for it. Text comes with it; anything else is fetched from .../raw. */
+@Serializable data class DocView(val name: String = "", val path: String = "", val kind: String = "", val size: Long = 0, val line: Int? = null, val text: String = "", val more: Boolean = false, val problem: String = "", val diff: String? = null, val diffNote: String = "", val scripts: Boolean = false)
+
+fun docKind(path: String): String = when (path.substringAfterLast('/').substringAfterLast('.', "").lowercase()) {
+    "md", "markdown" -> "markdown"
+    "html", "htm" -> "html"
+    "png", "jpg", "jpeg", "gif", "webp", "svg" -> "image"
+    "pdf" -> "pdf"
+    "mp4", "m4v", "mov", "webm" -> "video"
+    "mp3", "m4a", "wav", "ogg", "aac", "flac" -> "audio"
+    else -> "text"
+}
 
 @Serializable
 data class Task(
@@ -100,6 +114,7 @@ data class Run(
     val stoppedAt: Long? = null,
     /** What was decided against, so no agent builds it anyway. */
     val notDoing: String = "",
+    val docs: List<RunDoc> = emptyList(),
 )
 
 @Serializable data class StopRun(val reason: String, val by: String = "")
@@ -306,7 +321,7 @@ data class SessionView(
 @Serializable
 data class NewRun(val name: String, val goal: String = "", val budgetUsd: Double? = null, val maxParallel: Int = 3, val code: String? = null, val notDoing: String = "")
 
-@Serializable data class RunPatch(val name: String? = null, val goal: String? = null, val code: String? = null, val notDoing: String? = null)
+@Serializable data class RunPatch(val name: String? = null, val goal: String? = null, val code: String? = null, val notDoing: String? = null, val docs: List<RunDoc>? = null)
 
 @Serializable
 data class NewTask(

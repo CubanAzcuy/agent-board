@@ -29,22 +29,39 @@ struct Response {
     var type = "application/json"
     var body = Data()
     var headers: [String: String] = [:]
+    /// Sent from disk piece by piece instead of `body`: `length` bytes of the file, from `from`.
+    var file: String? = nil
+    var from: Int64 = 0
+    var length: Int64 = 0
     static func json<T: Encodable>(_ v: T, _ code: Int = 200) -> Response { Response(code: code, body: encode(v)) }
     static func text(_ s: String, _ type: String = "text/plain; charset=UTF-8") -> Response { Response(type: type, body: Data(s.utf8)) }
     static let empty = Response(code: 204, type: "")
 }
 
-private let reasons = [200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
+private let reasons = [200: "OK", 201: "Created", 204: "No Content", 206: "Partial Content", 416: "Range Not Satisfiable", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
                        409: "Conflict", 303: "See Other", 429: "Too Many Requests", 503: "Service Unavailable", 413: "Payload Too Large", 415: "Unsupported Media Type", 500: "Internal Server Error", 502: "Bad Gateway", 504: "Gateway Timeout"]
 
-private func sendAll(_ fd: Int32, _ data: Data) {
+@discardableResult
+private func sendAll(_ fd: Int32, _ data: Data) -> Bool {
     data.withUnsafeBytes { raw in
         var sent = 0
         while sent < raw.count {
             let n = send(fd, raw.baseAddress! + sent, raw.count - sent, 0)
-            if n <= 0 { return }
+            if n <= 0 { return false }
             sent += n
         }
+        return true
+    }
+}
+
+private func sendFile(_ fd: Int32, _ path: String, _ from: Int64, _ length: Int64) {
+    guard let handle = FileHandle(forReadingAtPath: path) else { return }
+    defer { try? handle.close() }
+    try? handle.seek(toOffset: UInt64(from))
+    var left = length
+    while left > 0 {
+        guard let piece = try? handle.read(upToCount: Int(min(left, 262_144))), !piece.isEmpty, sendAll(fd, piece) else { return }
+        left -= Int64(piece.count)
     }
 }
 
@@ -114,10 +131,14 @@ func serve(host: String, port: Int, lenient: Bool = false, handler: @escaping (R
             guard var request = readRequest(client, lenient: lenient) else { return }
             request.peer = peer
             let r = handler(request)
-            var head = "HTTP/1.1 \(r.code) \(reasons[r.code] ?? "Status")\r\nContent-Length: \(r.body.count)\r\nConnection: close\r\n"
+            var head = "HTTP/1.1 \(r.code) \(reasons[r.code] ?? "Status")\r\nContent-Length: \(r.file == nil ? Int64(r.body.count) : r.length)\r\nConnection: close\r\n"
             if !r.type.isEmpty { head += "Content-Type: \(r.type)\r\n" }
             for (k, v) in r.headers { head += "\(k): \(v)\r\n" }
-            sendAll(client, Data((head + "\r\n").utf8) + (request.method == "HEAD" ? Data() : r.body))
+            if let file = r.file {
+                if sendAll(client, Data((head + "\r\n").utf8)), request.method != "HEAD" { sendFile(client, file, r.from, r.length) }
+            } else {
+                sendAll(client, Data((head + "\r\n").utf8) + (request.method == "HEAD" ? Data() : r.body))
+            }
         }
     }
 }

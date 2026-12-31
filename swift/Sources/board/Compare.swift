@@ -246,6 +246,34 @@ func compare(_ args: [String]) -> Never {
     same("PATCH", P + "docs", ["status": "cancelled"])
     same("GET", "/api/runs/\(rc)/handoff", text: true)
 
+    // ---- the viewer of listed files and documents
+    let folder = NSTemporaryDirectory() + "board-compare-docs"
+    try? FileManager.default.createDirectory(atPath: folder + "/sub", withIntermediateDirectories: true)
+    for (name, text) in [("page.html", "<h1>Hi</h1><img src=\"sub/a.png\">"), ("notes.md", "# Title\n\nwords"), ("style.css", "h1{}"), ("run.html", "<script src=a.js></script>"), ("a.js", "1"), ("sub/a.png", "not really"), ("secret.txt", "no"), (".env", "K=1")] {
+        try? text.write(toFile: folder + "/" + name, atomically: true, encoding: .utf8)
+    }
+    symlink("/etc/hosts", folder + "/sub/out.png")
+    same("PATCH", "/api/runs/\(rc)", ["docs": [["path": "relative.md"]]])
+    same("PATCH", "/api/runs/\(rc)", ["docs": [["path": folder + "/notes.md", "label": " Notes "], ["path": folder + "/page.html"], ["path": "~/.ssh/id_rsa"], ["path": folder + "/none.pdf"], ["path": folder], ["path": folder + "/.env"], ["path": folder + "/run.html"]]])
+    same("GET", "/api/runs/\(rid)")
+    same("GET", "/api/runs/\(rc)/handoff", text: true)
+    for i in 0..<8 {
+        same("GET", "/api/view/run/\(rc)/\(i)")
+        same("GET", "/api/view/run/\(rc)/\(i)/raw")
+    }
+    for rest in ["page.html", "style.css", "sub/a.png", "secret.txt", ".env", "sub/out.png", "sub/none.png", "sub", "..%2F..%2Fetc%2Fhosts", "sub/%2e%2e/%2e%2e/a.png", "notes.md"] {
+        same("GET", "/api/view/run/\(rc)/1/\(rest)")
+    }
+    same("GET", "/api/view/run/\(rc)/6/a.js")
+    same("GET", "/api/view/run/\(rc)/0/style.css")
+    same("GET", "/api/view/run/NOPE/0")
+    same("GET", "/api/view/task/nope/0")
+    same("GET", "/api/view/task/\(rc)-plan/0")
+    same("GET", "/api/view/task/\(rc)-plan/0/raw", text: true)
+    same("GET", "/api/view/task/\(rc)-plan/1/raw")
+    same("GET", "/api/view/task/\(rc)-plan/x")
+    same("GET", "/view.html", text: true)
+
     // ---- stop the line
     same("POST", "/api/runs/\(rc)/stop", ["reason": " "])
     same("POST", "/api/runs/\(rc)/stop", ["reason": "Tests are red", "by": "checker"])

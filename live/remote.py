@@ -18,7 +18,7 @@ What is kept, in remote.auth.json (readable by you only): the password as a salt
 the authenticator key; and a hash of each sign-in, never the cookie itself.
 
 It is plain HTTP, so what you type is protected only by the network it crosses: a VPN is, the internet is not.
-Never open it to the internet. Reading files from the Mac's disk is refused here. Python standard library only.
+Never open it to the internet. From outside, only files already listed on a task or a run can be read. Python standard library only.
 """
 import base64
 import gzip
@@ -41,8 +41,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 AUTH = os.environ.get("DOOR_AUTH") or os.path.join(HERE, "remote.auth.json")
 TOKEN = os.environ.get("DOOR_TOKEN_FILE") or os.path.join(HERE, "remote.token")
 NAMES = os.environ.get("DOOR_NAMES_FILE") or os.path.join(HERE, "door.names")
-PASSED_ON = ("Content-Type", "Accept", "Accept-Encoding")
-PASSED_BACK = ("Content-Type", "Content-Encoding", "Cache-Control", "X-Content-Type-Options", "ETag", "Last-Modified", "Vary")
+PASSED_ON = ("Content-Type", "Accept", "Accept-Encoding", "Range")
+PASSED_BACK = ("Content-Type", "Content-Encoding", "Cache-Control", "X-Content-Type-Options", "ETag", "Last-Modified", "Vary",
+               "Content-Security-Policy", "Referrer-Policy", "Content-Range", "Accept-Ranges", "Content-Disposition")
 ROUNDS = 600_000
 STAY = 30 * 86400
 lock = threading.Lock()
@@ -394,6 +395,15 @@ def door(address, port, inner, kind):
                 self.close_connection = True
                 return self.say(413, "too large")
             body = self.rfile.read(length) if length else None
+            # Which files can be read is decided on the computer itself.
+            if kind == "board" and self.command == "PATCH":
+                try:
+                    sent = json.loads(body or b"")
+                    listing = "files" in sent or "docs" in sent
+                except (ValueError, TypeError):
+                    return self.say(400, '{"error":"Bad JSON"}')
+                if listing:
+                    return self.say(403, '{"error":"Files and documents can only be listed on the computer the board runs on"}')
             headers = {k: self.headers[k] for k in PASSED_ON if self.headers.get(k)}
             headers["Host"] = "127.0.0.1:%d" % inner
             c = http.client.HTTPConnection("127.0.0.1", inner, timeout=30)
@@ -408,7 +418,7 @@ def door(address, port, inner, kind):
             # Over the VPN the size counts. What the inner server did not pack is packed here.
             packed = False
             kind_sent = (r.getheader("Content-Type") or "").split(";")[0].strip()
-            if (len(data) > 1000 and not r.getheader("Content-Encoding") and "gzip" in (self.headers.get("Accept-Encoding") or "")
+            if (r.status == 200 and len(data) > 1000 and not r.getheader("Content-Encoding") and "gzip" in (self.headers.get("Accept-Encoding") or "")
                     and (kind_sent.startswith("text/") or kind_sent in ("application/json", "application/wasm", "image/svg+xml"))):
                 data, packed = gzip.compress(data, 5), True
             self.send_response(r.status)

@@ -67,7 +67,12 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
     fun patchRun(id: String, p: RunPatch): Run = change { s ->
         val old = run(s, id)
         if (p.name?.isBlank() == true) throw Problem(400, "A run needs a name")
-        val new = old.copy(name = p.name?.trim() ?: old.name, goal = p.goal?.trim() ?: old.goal, code = p.code?.let { checkCode(it, s.runs - old) } ?: old.code, notDoing = p.notDoing?.trim() ?: old.notDoing)
+        val docs = p.docs?.let { docs ->
+            if (docs.size > 20) throw Problem(400, "At most 20 documents on a run")
+            docs.firstOrNull { !it.path.startsWith("/") && !it.path.startsWith("~/") }?.let { throw Problem(400, "Use the full file path, not '${it.path}'") }
+            docs.map { RunDoc(it.path, it.label.trim().take(80)) }
+        }
+        val new = old.copy(docs = docs ?: old.docs, name = p.name?.trim() ?: old.name, goal = p.goal?.trim() ?: old.goal, code = p.code?.let { checkCode(it, s.runs - old) } ?: old.code, notDoing = p.notDoing?.trim() ?: old.notDoing)
         s.copy(runs = s.runs.map { if (it.id == id) new else it }) to new
     }
 
@@ -495,11 +500,20 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
     /** Only files an agent listed on the task can be reached, by position. */
     fun listedFile(id: String, index: Int?): Pair<TaskFile, File> {
         val f = index?.let { task(read(), id).files.getOrNull(it) } ?: throw Problem(404, "No such file on this task")
-        return f to File(if (f.path.startsWith("~/")) System.getProperty("user.home") + f.path.drop(1) else f.path)
+        return f to fullPath(f.path)
     }
 
-    fun viewFile(id: String, index: Int?): FileView {
-        val (listed, f) = listedFile(id, index)
+    /** A run's documents can be reached the same way, by position. */
+    fun listedDoc(runId: String, index: Int?): Pair<RunDoc, File> {
+        val d = index?.let { run(read(), runId).docs.getOrNull(it) } ?: throw Problem(404, "No such document on this run")
+        return d to fullPath(d.path)
+    }
+
+    private fun fullPath(path: String) = File(if (path.startsWith("~/")) System.getProperty("user.home") + path.drop(1) else path)
+
+    fun viewFile(id: String, index: Int?): FileView = textOf(listedFile(id, index).second)
+
+    fun textOf(f: File): FileView {
         if (holdsSecrets(f)) return FileView(problem = "The board doesn't show keys, passwords or sign-in records")
         if (f.isDirectory) return FileView(problem = "This is a folder")
         if (!f.isFile) return FileView(problem = "This file doesn't exist")
@@ -664,7 +678,7 @@ class Store(private val file: File, private val clock: () -> Long = System::curr
 private val SECRET_FOLDERS = listOf(".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", ".config/gh", ".config/gcloud", ".config/op",
     "Library/Keychains", "Library/Cookies", "Library/Application Support/com.apple.TCC")
 private val SECRET_NAMES = setOf(".netrc", ".npmrc", ".pypirc", ".git-credentials", ".claude.json", "credentials", "credentials.json", ".credentials.json",
-    "remote.auth.json", "remote.token", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ed25519_sk", "id_ecdsa_sk")
+    "remote.auth.json", "remote.token", "push.topic", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ed25519_sk", "id_ecdsa_sk")
 private val SECRET_ENDINGS = listOf(".pem", ".key", ".p12", ".pfx", ".keychain", ".keychain-db", ".kdbx", ".jks", ".keystore")
 
 /**

@@ -9,6 +9,12 @@ See what your AI agents are doing on this computer: which tasks exist, who is on
 | `data/board.json` | all runs and tasks, one file |
 | `docs/task-states.md` | the rules a task follows, drawn by the tests |
 
+## Files and documents
+
+A file listed on a task (`files`) opens on the board, and so do the documents of a run (`docs`, shown at its top):
+Markdown, code at a line, HTML pages, pictures, PDF, video and sound. Only listed paths are opened; a page's scripts are kept away from the board.
+Through the door they can be read, and nothing new can be listed from outside.
+
 ## Start it
 
     ./board            # builds, starts the board and opens the page
@@ -243,7 +249,7 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
   - Five wrong tries from one address lock signing in for that address for 5 minutes, then longer. A code works once
   - If `live/remote.auth.json` is damaged the door lets nobody in until `live/board-swift door reset`
   - **Lost the password or the phone**: on this computer run `live/board-swift door reset`, start the door again, and use the new setup link
-  - It is plain HTTP: what you type is protected by the VPN, not by the door. Never put it on the internet. Files on the computer can't be read through it, and a session can't be registered through it: only sessions on this computer say which terminal pane they are
+  - It is plain HTTP: what you type is protected by the VPN, not by the door. Never put it on the internet. Of the files on the computer only those already listed on a task or a run can be read through it (see Files and documents), nothing new can be listed through it, and a session can't be registered through it: only sessions on this computer say which terminal pane they are
 - **The door in Swift**: `board door ADDRESS` is the same door inside the Swift board's program (`swift/Sources/board/Door.swift`), with the same pages, rules and files, so `live/remote.py` is no longer needed. `board door reset` and `board door signout` do what the Python ones do.
   - It keeps the same `live/remote.auth.json`: each door signs in with the record the other one wrote, so switching signs nobody out
   - It is the door in use since 2026-12-28: `live/door-engine` says `swift`. Anything else in that file, or no file, and the watchdog starts `live/remote.py`. It also starts that one if the Swift door does not answer three seconds after starting (tried with a stand-in that never answers)

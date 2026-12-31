@@ -184,3 +184,11 @@ Add a line here when something new comes up; move it when it is done.
 
 - `docs/handoff.md` says how the two tools run, the checks and their last results, the rules, and what is left
 - What is left is on the board as the run AT: five tasks, three of them questions for the owner
+
+## Done: open files and documents on the board (2026-12-31)
+
+- A file listed on a task opens on the board: Markdown as a page, text and code with line numbers at the listed line, HTML pages shown as pages (with a Source view), pictures, PDF, video and sound. The full board and the phone page both do it
+- A run can name its documents (`docs`, set with `PATCH /api/runs/RUN`). They are shown at the top of the run and listed in its handoff
+- Only listed paths are opened, and for a listed HTML page the pictures and styles in its own folder. No `..`, no hidden files, no link that leads outside, never keys or sign-in records. A page's own scripts run only in a frame cut off from the board's address, with no calls out; a page with scripts does not get its folder's pictures and styles through the door
+- This now works through the door too, which before refused all reading of files. In exchange the door refuses any change that lists a file or document, so a sign-in from outside can't add a path and then read it
+- Video and sound are sent in pieces of 4 MB; a file over 50 MB is not loaded by itself

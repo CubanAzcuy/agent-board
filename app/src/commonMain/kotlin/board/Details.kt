@@ -340,6 +340,7 @@ private fun ListedFile(client: BoardClient, t: Task, index: Int, f: TaskFile, on
     val scope = rememberCoroutineScope()
     var problem by remember { mutableStateOf("") }
     val path = "/api/tasks/${t.id}/files/$index"
+    val uri = LocalUriHandler.current
     val name = f.path.substringAfterLast('/')
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
@@ -350,13 +351,7 @@ private fun ListedFile(client: BoardClient, t: Task, index: Int, f: TaskFile, on
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             FilledTonalButton({
-                scope.launch {
-                    client.send(HttpMethod.Get, path)?.let {
-                        val v = boardJson.decodeFromString(serializer<FileView>(), it)
-                        problem = v.problem
-                        if (v.problem.isEmpty()) onRead(Doc(name, f.path, v.text, name.substringAfterLast('.', ""), f.line, v.diff, v.diffNote, v.more))
-                    }
-                }
+                openListed(client, scope, uri, "task", t.id, index, f.path, onRead) { problem = it }
             }) { Text("Open") }
             TextButton({ scope.launch { client.send(HttpMethod.Post, "$path/reveal", "{}") } }) { Text("Finder") }
             TextButton({ copyText(f.path) }) { Text("Copy path") }
