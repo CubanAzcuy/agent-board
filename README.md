@@ -160,6 +160,8 @@ Two limits to know:
 
 ## Handing a run over
 
+For this project itself, `docs/handoff.md` is the hand-over to the next session: how it runs, the checks, the rules and what is left.
+
 `GET /api/runs/RUN/handoff` writes the run up in Markdown from what is on the board: the goal, what was decided against, where it stands, your open questions, running and stranded work, what was done with what is attached, files, and cost.
 
 **More → Put away** takes a finished run off the board. It is written whole to `data/archive/RUN.json` with its handoff beside it, stays listed under **Finished**, and one click brings it back unchanged. This keeps the board small.

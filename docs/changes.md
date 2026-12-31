@@ -176,6 +176,11 @@ Add a line here when something new comes up; move it when it is done.
 - A branch listed under `protected` in `post-roles.json` takes only a commit every required role has passed. Tried with real git: a session's commit on it, a move to a commit that had not passed or had failed, and a delete were refused; the move went through once the commit passed. A person is not asked, and a session that sets out to get round it can: that needs the rule at the hosted repository
 - The Python fall-back has roles, `status`, the commit check and the branch check; the planner is Swift only
 - The mail page has a table "Tasks in flight"
-- 44 tests pass in Swift; 42 pass against the Python mailbox, with the 2 planner tests skipped. Not run on Linux this time: the virtual machine was in use
+- 44 tests pass in Swift; 42 pass against the Python mailbox, with the 2 planner tests skipped. On Linux all 44 pass
 - Both tool projects have a `post-roles.json` and the commit check. No branch is protected, and nobody holds a role in them yet, so nothing is refused today
 - The board runs the build with the alert memory (restarted 2026-12-31; back in 26 seconds)
+
+## Hand-over (2026-12-31)
+
+- `docs/handoff.md` says how the two tools run, the checks and their last results, the rules, and what is left
+- What is left is on the board as the run AT: five tasks, three of them questions for the owner
