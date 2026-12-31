@@ -70,7 +70,8 @@ fun docFile(listed: File, rest: List<String>, range: String?): DocFile {
             val folder = ownFolder(listed)
             if (docKind(listed.path) != "html" || folder == null || rest.last().substringAfterLast('.', "").lowercase() !in assetTypes) throw none
             f = File(folder, rest.joinToString("/")).canonicalFile
-            if (!f.path.startsWith(folder.path + "/")) throw none
+            // A link in the folder is judged by where it leads: no hidden file and no other kind of file that way.
+            if (!f.path.startsWith(folder.path + "/") || f.path.removePrefix(folder.path + "/").split('/').any { it.startsWith(".") } || f.extension.lowercase() !in assetTypes) throw none
         }
     }
     if (holdsSecrets(f)) throw Problem(403, "The board doesn't show keys, passwords or sign-in records")

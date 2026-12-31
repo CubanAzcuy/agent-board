@@ -89,7 +89,9 @@ func docFile(_ listed: String, _ rest: [String], _ range: String?) throws -> Res
         if rest != [(listed as NSString).lastPathComponent] {
             guard docKind(listed) == "html", let folder = ownFolder(listed), assetTypes.contains((rest.last! as NSString).pathExtension.lowercased()) else { throw none }
             path = URL(fileURLWithPath: folder + "/" + rest.joined(separator: "/")).resolvingSymlinksInPath().path
-            if !path.hasPrefix(folder + "/") { throw none }
+            // A link in the folder is judged by where it leads: no hidden file and no other kind of file that way.
+            let inside = path.dropFirst(folder.count + 1).split(separator: "/")
+            if !path.hasPrefix(folder + "/") || inside.contains(where: { $0.hasPrefix(".") }) || !assetTypes.contains((path as NSString).pathExtension.lowercased()) { throw none }
         }
     }
     if holdsSecrets(path) { throw Problem(403, "The board doesn't show keys, passwords or sign-in records") }

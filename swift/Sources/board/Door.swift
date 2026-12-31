@@ -365,7 +365,9 @@ private struct Door {
             return say(200, text, kind: path == "/home" ? "text/html" : "text/plain")
         }
         let parts = path.lowercased().split(separator: "/").map(String.init)
-        if path.lowercased().contains("/files/") || parts.contains("files") || path.contains("%") {
+        // The viewer's own addresses pass with any file name: the board reads them itself and refuses whatever is not listed.
+        let viewed = kind == .board && (r.method == "GET" || r.method == "HEAD") && path.range(of: "^/api/view/(task|run)/[A-Za-z0-9-]+/[0-9]+/", options: .regularExpression) != nil
+        if !viewed && (path.lowercased().contains("/files/") || parts.contains("files") || path.contains("%")) {
             return say(403, "{\"error\":\"Files can only be read on the computer the board runs on\"}")
         }
         // What only the sessions on the computer do: say which pane and process they are, and take what was written to them.

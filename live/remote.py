@@ -375,7 +375,9 @@ def door(address, port, inner, kind):
                 except OSError:
                     return self.say(404, "not here")
             parts = [p for p in url.path.lower().split("/") if p]
-            if "/files/" in url.path.lower() or "files" in parts or "%" in url.path.split("?")[0]:
+            # The viewer's own addresses pass with any file name: the board reads them itself and refuses whatever is not listed.
+            viewed = kind == "board" and self.command in ("GET", "HEAD") and re.match(r"/api/view/(task|run)/[A-Za-z0-9-]+/[0-9]+/", url.path)
+            if not viewed and ("/files/" in url.path.lower() or "files" in parts or "%" in url.path.split("?")[0]):
                 self.close_connection = True
                 return self.say(403, '{"error":"Files can only be read on the computer the board runs on"}')
             # What only the sessions on the computer do: say which pane and process they are, and take what was written to them.

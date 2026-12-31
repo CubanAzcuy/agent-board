@@ -121,8 +121,9 @@ function show(d, base) {
   $("name").textContent = d.name + (d.line ? ", line " + d.line : "");
   $("path").textContent = d.path + (d.size ? "  (" + mb(d.size) + ")" : "");
   const raw = base + "/raw";
-  $("raw").href = raw; $("raw").hidden = !!d.problem && d.problem !== "Too big to show here";
-  if (d.problem) return note(d.problem + (d.size > 5e6 && d.problem === "Too big to show here" ? " (" + mb(d.size) + "). Open the file itself to read it." : "."));
+  $("raw").href = raw; $("raw").hidden = !!d.problem && d.kind !== "other" && d.problem !== "Too big to show here";
+  // A file of no known kind that is not text: said below, with the way to download it.
+  if (d.problem && d.kind !== "other") return note(d.problem + (d.size > 5e6 && d.problem === "Too big to show here" ? " (" + mb(d.size) + "). Open the file itself to read it." : "."));
   const main = $("main");
   const load = () => {
     if (d.kind === "pdf") { const f = el("iframe"); f.title = d.name; f.src = raw; main.replaceChildren(f); }
