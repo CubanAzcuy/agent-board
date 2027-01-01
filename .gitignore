@@ -25,3 +25,4 @@ live/door-engine
 live/res.old/
 live/res.new/
 live/server.before-*/
+docs/changes.md

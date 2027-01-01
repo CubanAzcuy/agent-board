@@ -261,7 +261,7 @@ The board answers on this computer only. Two ways to reach it from elsewhere:
   - Its hash functions (SHA-256, SHA-1, HMAC, PBKDF2) are written out in `Hashes.swift`, so it needs Foundation only. `board door check` tries them on the published test answers, and the watchdog runs that before every start
   - Checked on 2026-12-28 against the Python door: 102 requests to each (setup, signing in, wrong tries, lock-out, signed out, files refused, pass-through, mail), all the same but two. A request that claims a body over 11 MB is dropped where Python answers 413, and an address starting `//` is refused with 400 where Python lets it through as `/`
   - On Linux it builds and passes its check, but leaves answers unpacked there unless zlib's headers are installed
-  - **Home page**: `http://ADDRESS:8792/home` is where signing in lands. It says what needs you, gives live numbers, links to the board, the agents and the mail, and lists every change asked for or suggested (`docs/changes.md`)
+  - **Home page**: `http://ADDRESS:8792/home` is where signing in lands. It says what needs you, gives live numbers, links to the board, the agents and the mail
 - **On the internet**: set `HOST=0.0.0.0` and a long random `BOARD_TOKEN`, put HTTPS in front, and visit `https://your-site/#token=YOUR_TOKEN`.
 
 ## Code
