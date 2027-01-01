@@ -1,6 +1,13 @@
 # Agent board
 
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
+![State: experimental](https://img.shields.io/badge/state-experimental-orange)
+
 See what your AI agents are doing on this computer: which tasks exist, who is on each one, what it has cost, what is waiting for you, and what has gone quiet. Agents fill it in through an HTTP API. You watch and answer on a web page.
+
+> [!WARNING]
+> **Vibe coded and highly experimental.** Almost all of this code was written by AI, directed by one person. It is not ready for real use:
+> expect bugs, missing parts and changes that break your setup without notice.
 
 | Where | What |
 |---|---|
@@ -166,8 +173,6 @@ Two limits to know:
 
 ## Handing a run over
 
-For this project itself, `docs/handoff.md` is the hand-over to the next session: how it runs, the checks, the rules and what is left.
-
 `GET /api/runs/RUN/handoff` writes the run up in Markdown from what is on the board: the goal, what was decided against, where it stands, your open questions, running and stranded work, what was done with what is attached, files, and cost.
 
 **More → Put away** takes a finished run off the board. It is written whole to `data/archive/RUN.json` with its handoff beside it, stays listed under **Finished**, and one click brings it back unchanged. This keeps the board small.
@@ -292,3 +297,7 @@ Tries every order in which two agents can ask for files, give them back, close, 
 It sends about 1,100 requests to both: everything on the board as it is, one run from start to end with every refusal on the way, sessions, notes, leases, small jobs, APIs, archive and restore, then four runs of random steps. Every status code and every answer must be the same, times aside. It never types into a terminal or opens a window: those calls are only tried on sessions that do not exist. `TIME_SLACK_MS` says how far apart the two clocks may be, for a board on another machine.
 
 The mail between sessions is a separate tool: `~/Documents/git/agent-post`.
+
+## License
+
+[Apache License 2.0](LICENSE). [How to help](CONTRIBUTING.md) • [Code of conduct](CODE_OF_CONDUCT.md) • [Reporting a security problem](SECURITY.md)
