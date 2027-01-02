@@ -31,6 +31,11 @@ jobs:
           distribution: temurin
           java-version: 21
       # The wrapper checks the SHA-256 of the Gradle it downloads (gradle/wrapper/gradle-wrapper.properties).
+      # A job is claimed for Claude Code, which the server only allows where a `claude` program is. A stand-in: nothing runs it.
+      - run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          ln -s /usr/bin/true "$RUNNER_TEMP/bin/claude"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: ./gradlew :server:test :shared:jvmTest
 
   swift:
