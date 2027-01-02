@@ -1,0 +1,55 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    uses: CubanAzcuy/swift-multiplatform-tools/.github/workflows/library-checks.yml@main
+    with:
+      lint: true
+
+  tests:
+    name: Server and shared tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      # The wrapper checks the SHA-256 of the Gradle it downloads (gradle/wrapper/gradle-wrapper.properties).
+      - run: ./gradlew :server:test :shared:jvmTest
+
+  swift:
+    name: Swift server and its lease rules
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      # The TLA+ check fetches and builds a tool that is not pinned: not in CI.
+      BOARD_MODEL_DONE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: CubanAzcuy/swift-multiplatform-tools
+          path: swift-multiplatform-tools
+          persist-credentials: false
+      - run: swift-multiplatform-tools/Linux/get-swift.sh
+      - run: swift build -c release
+        working-directory: swift
+      - run: swift/.build/release/board check-leases
